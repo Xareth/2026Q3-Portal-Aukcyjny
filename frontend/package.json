@@ -1,0 +1,33 @@
+{
+  "name": "portal-aukcyjny-frontend",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "lsof -t -i:4901 | xargs kill -9 2>/dev/null || true; next dev -p 4901",
+    "build": "next build",
+    "start": "next start -p 4901",
+    "lint": "eslint"
+  },
+  "dependencies": {
+    "@ant-design/cssinjs": "^2.1.2",
+    "@ant-design/icons": "^6.1.0",
+    "antd": "^6.3.1",
+    "axios": "^1.13.6",
+    "dayjs": "^1.11.13",
+    "next": "16.1.6",
+    "react": "19.2.3",
+    "react-dom": "19.2.3",
+    "swr": "^2.4.1",
+    "zustand": "^5.0.11"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4",
+    "@types/node": "^20",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "eslint": "^9",
+    "eslint-config-next": "16.1.6",
+    "tailwindcss": "^4",
+    "typescript": "^5"
+  }
+}

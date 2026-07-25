@@ -1,0 +1,23 @@
+# Caddy — automatyczny HTTPS (Let's Encrypt) + routing portalu aukcyjnego.
+# Zmienne pobierane ze środowiska (ustaw w .env): DOMAIN, ACME_EMAIL.
+#
+# Routing:
+#   /api/*     i /uploads/*  -> backend:4900  (API + galeria zdjęć/logo)
+#   reszta                    -> frontend:4901 (Next.js)
+
+{
+	email {$ACME_EMAIL}
+}
+
+{$DOMAIN} {
+	encode zstd gzip
+
+	@backend path /api/* /uploads/*
+	handle @backend {
+		reverse_proxy backend:4900
+	}
+
+	handle {
+		reverse_proxy frontend:4901
+	}
+}

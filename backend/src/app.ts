@@ -1,0 +1,137 @@
+/**
+ * Opis: Główny punkt wejściowy backendu portalu aukcyjnego (Fastify).
+ * Konfiguruje CORS, JWT, multipart (upload zdjęć), serwowanie plików statycznych,
+ * globalną obsługę błędów oraz dynamiczne ładowanie modułów.
+ */
+import 'dotenv/config';
+import path from 'path';
+import fs from 'fs';
+import { fileURLToPath } from 'url';
+import Fastify from 'fastify';
+import { ZodError } from 'zod';
+import jwt from '@fastify/jwt';
+import cors from '@fastify/cors';
+import multipart from '@fastify/multipart';
+import fastifyStatic from '@fastify/static';
+import rateLimit from '@fastify/rate-limit';
+import { Prisma } from '@prisma/client';
+import { logger } from './core/logger/pino.js';
+import { prisma } from './core/database/client.js';
+import { hashPassword } from './core/auth/password.js';
+import { ApiError } from './core/exceptions/ApiError.js';
+import { registerModules } from './core/utils/moduleLoader.js';
+import { reloadEmailConfig } from './core/email/mailer.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const app = Fastify({ logger: false });
+
+// Katalog na przesłane pliki (galerie)
+const STORAGE_DIR = path.resolve(process.env.STORAGE_DIR || './storage');
+const UPLOADS_DIR = path.join(STORAGE_DIR, 'uploads');
+fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+
+// CORS: w produkcji zawężamy do domen z CORS_ORIGINS (lista po przecinku); w dev otwarte.
+const corsOrigins = process.env.CORS_ORIGINS?.split(',').map((s) => s.trim()).filter(Boolean);
+await app.register(cors, {
+  origin: corsOrigins && corsOrigins.length ? corsOrigins : true,
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+});
+
+await app.register(jwt, {
+  secret: process.env.SECRET_KEY || 'portal-aukcyjny-dev-secret',
+  sign: { expiresIn: '7d' },
+});
+
+// Rate-limit — aktywny tylko na trasach z config.rateLimit (np. logowanie, reset hasła)
+await app.register(rateLimit, { global: false });
+
+await app.register(multipart, {
+  limits: { fileSize: 25 * 1024 * 1024, files: 30 }, // 25 MB / plik, do 30 plików
+});
+
+// Serwowanie przesłanych zdjęć pod /uploads/...
+await app.register(fastifyStatic, {
+  root: UPLOADS_DIR,
+  prefix: '/uploads/',
+  decorateReply: false,
+});
+
+// Logowanie zapytań
+app.addHook('onRequest', async (request) => {
+  logger.debug({ method: request.method, url: request.url }, 'Zapytanie');
+});
+
+// Globalna obsługa błędów
+app.setErrorHandler((error: any, request, reply) => {
+  if (error instanceof ApiError) {
+    logger.warn({ route: request.url, msg: error.message }, 'Błąd API');
+    return reply.status(error.statusCode).send({ error: error.message });
+  }
+
+  if (error instanceof ZodError) {
+    logger.warn({ route: request.url }, 'Błąd walidacji (Zod)');
+    return reply.status(400).send({ error: 'Błąd walidacji danych', details: error.issues });
+  }
+
+  if (error.validation) {
+    return reply.status(400).send({ error: 'Błąd walidacji', details: error.validation });
+  }
+
+  if (error instanceof Prisma.PrismaClientKnownRequestError) {
+    if (error.code === 'P2002') {
+      return reply.status(409).send({ error: 'Rekord o takich danych już istnieje.' });
+    }
+    if (error.code === 'P2025') {
+      return reply.status(404).send({ error: 'Nie znaleziono rekordu.' });
+    }
+    logger.warn({ code: error.code, route: request.url }, 'Błąd Prisma');
+    return reply.status(400).send({ error: 'Błąd operacji na bazie danych.' });
+  }
+
+  const statusCode = error.statusCode || 500;
+  if (statusCode >= 500) {
+    logger.error({ err: error, route: request.url }, 'Nieoczekiwany błąd serwera');
+    return reply.status(500).send({ error: 'Wystąpił błąd wewnętrzny serwera.' });
+  }
+  logger.warn({ err: error, route: request.url }, `Błąd HTTP ${statusCode}`);
+  return reply.status(statusCode).send({ error: error.message });
+});
+
+// Health-check
+app.get('/api/health', async () => ({ status: 'ok', service: 'portal-aukcyjny', time: new Date().toISOString() }));
+
+// Dynamiczne ładowanie modułów
+await registerModules(app);
+
+/** Tworzy pierwsze konto administratora z ADMIN_EMAIL/ADMIN_PASSWORD, jeśli brak admina. */
+async function ensureBootstrapAdmin() {
+  const email = process.env.ADMIN_EMAIL;
+  const password = process.env.ADMIN_PASSWORD;
+  if (!email || !password) return;
+  const existing = await prisma.user.findFirst({ where: { role: 'ADMIN' } });
+  if (existing) return;
+  await prisma.user.create({
+    data: { email, password: await hashPassword(password), fullName: 'Administrator', role: 'ADMIN' },
+  });
+  logger.info(`Utworzono konto administratora (ADMIN_EMAIL): ${email}`);
+}
+
+export { app };
+
+const start = async () => {
+  if (process.env.NODE_ENV === 'test') return;
+  try {
+    await ensureBootstrapAdmin();
+    await reloadEmailConfig();
+    const port = process.env.FASTIFY_PORT ? parseInt(process.env.FASTIFY_PORT) : 4900;
+    await app.listen({ port, host: '0.0.0.0' });
+    logger.info(`🚗 Portal aukcyjny — backend nasłuchuje na http://localhost:${port}`);
+  } catch (err) {
+    logger.error(err);
+    process.exit(1);
+  }
+};
+
+start();

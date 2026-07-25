@@ -1,0 +1,126 @@
+/**
+ * Opis: Globalne ustawienia portalu (branding + kontakt + SMTP). Klucz-wartość z domyślnymi wartościami.
+ * Uwaga bezpieczeństwa: hasło SMTP (smtpPass) NIGDY nie jest zwracane przez API ani przez
+ * publiczny endpoint brandingu — tylko flaga smtpPassSet informuje, czy jest ustawione.
+ */
+import fs from 'fs';
+import path from 'path';
+import { pipeline } from 'stream/promises';
+import { randomUUID } from 'crypto';
+import type { MultipartFile } from '@fastify/multipart';
+import { prisma } from '../../core/database/client.js';
+import { BadRequestError } from '../../core/exceptions/ApiError.js';
+import { brandingDir, brandingUrl } from '../../core/utils/uploads.js';
+
+// Klucze publiczne (branding + kontakt) — bezpieczne do pokazania każdemu
+const PUBLIC_KEYS = ['portalName', 'contactPhone', 'contactEmail', 'contactPersonName', 'helpText', 'logoUrl', 'faviconUrl'];
+// Klucze SMTP — tylko admin; smtpPass nigdy nie wraca
+const SMTP_TEXT_KEYS = ['smtpHost', 'smtpPort', 'smtpSecure', 'smtpUser', 'smtpFrom'];
+// Klucze edytowalne tekstowo w brandingu (logo/favicon przez upload)
+const TEXT_KEYS = ['portalName', 'contactPhone', 'contactEmail', 'contactPersonName', 'helpText'];
+
+const DEFAULTS: Record<string, string> = {
+  portalName: 'Portal Aukcyjny',
+  contactPhone: '', contactEmail: '', contactPersonName: '', helpText: '',
+  logoUrl: '', faviconUrl: '',
+  smtpHost: '', smtpPort: '587', smtpSecure: 'false', smtpUser: '', smtpPass: '', smtpFrom: '',
+};
+
+const ALLOWED_IMAGE = ['image/png', 'image/jpeg', 'image/webp', 'image/svg+xml', 'image/x-icon', 'image/vnd.microsoft.icon'];
+
+async function readAll(): Promise<Record<string, string>> {
+  const rows = await prisma.appSetting.findMany();
+  const map = { ...DEFAULTS };
+  for (const r of rows) map[r.key] = r.value;
+  return map;
+}
+
+function pick(map: Record<string, string>, keys: string[]) {
+  return Object.fromEntries(keys.map((k) => [k, map[k] ?? '']));
+}
+
+export const SettingsService = {
+  /** Publiczny widok — tylko branding/kontakt (bez SMTP). */
+  async getPublic() {
+    return pick(await readAll(), PUBLIC_KEYS);
+  },
+
+  /** Widok admina — branding + SMTP, ale BEZ hasła (zamiast niego flaga smtpPassSet). */
+  async getAdmin() {
+    const map = await readAll();
+    return {
+      ...pick(map, [...PUBLIC_KEYS, ...SMTP_TEXT_KEYS]),
+      smtpPassSet: !!map.smtpPass || !!process.env.SMTP_PASS,
+      smtpFromEnv: !map.smtpHost && !!process.env.SMTP_HOST, // czy konfiguracja pochodzi z env
+    };
+  },
+
+  /** Pełna konfiguracja SMTP (z hasłem) — TYLKO do użytku wewnętrznego (mailer). */
+  async getSmtpConfig() {
+    const map = await readAll();
+    return {
+      host: map.smtpHost || process.env.SMTP_HOST || '',
+      port: parseInt(map.smtpPort || process.env.SMTP_PORT || '587') || 587,
+      secure: (map.smtpSecure || process.env.SMTP_SECURE) === 'true',
+      user: map.smtpUser || process.env.SMTP_USER || '',
+      pass: map.smtpPass || process.env.SMTP_PASS || '',
+      from: map.smtpFrom || process.env.SMTP_FROM || map.smtpUser || process.env.SMTP_USER || '',
+    };
+  },
+
+  /** Zapis pól brandingu/kontaktu. */
+  async setMany(values: Record<string, string>) {
+    const entries = Object.entries(values).filter(([k]) => TEXT_KEYS.includes(k));
+    await prisma.$transaction(
+      entries.map(([key, value]) =>
+        prisma.appSetting.upsert({ where: { key }, update: { value: value ?? '' }, create: { key, value: value ?? '' } }),
+      ),
+    );
+    return this.getPublic();
+  },
+
+  /** Zapis konfiguracji SMTP. Hasło aktualizowane tylko gdy podane (puste = bez zmian). */
+  async updateSmtp(values: Record<string, string | undefined>) {
+    const ops = [];
+    for (const key of SMTP_TEXT_KEYS) {
+      if (values[key] !== undefined) {
+        const value = values[key] ?? '';
+        ops.push(prisma.appSetting.upsert({ where: { key }, update: { value }, create: { key, value } }));
+      }
+    }
+    // Hasło: aktualizuj tylko jeśli podano niepuste (żeby nie kasować istniejącego)
+    if (values.smtpPass) {
+      ops.push(prisma.appSetting.upsert({ where: { key: 'smtpPass' }, update: { value: values.smtpPass }, create: { key: 'smtpPass', value: values.smtpPass } }));
+    }
+    if (ops.length) await prisma.$transaction(ops);
+    return this.getAdmin();
+  },
+
+  /** Wyczyść hasło SMTP (np. by wrócić do konfiguracji z env). */
+  async clearSmtpPass() {
+    await prisma.appSetting.upsert({ where: { key: 'smtpPass' }, update: { value: '' }, create: { key: 'smtpPass', value: '' } });
+    return this.getAdmin();
+  },
+
+  async uploadBranding(kind: 'logo' | 'favicon', file: MultipartFile) {
+    if (!ALLOWED_IMAGE.includes(file.mimetype)) {
+      throw new BadRequestError(`Nieobsługiwany format: ${file.mimetype}. Dozwolone: PNG, JPG, WebP, SVG, ICO.`);
+    }
+    const dir = brandingDir();
+    fs.mkdirSync(dir, { recursive: true });
+    const ext = path.extname(file.filename) || (file.mimetype === 'image/svg+xml' ? '.svg' : '.png');
+    const filename = `${kind}-${randomUUID()}${ext}`;
+    await pipeline(file.file, fs.createWriteStream(path.join(dir, filename)));
+
+    const key = kind === 'logo' ? 'logoUrl' : 'faviconUrl';
+    const url = brandingUrl(filename);
+    await prisma.appSetting.upsert({ where: { key }, update: { value: url }, create: { key, value: url } });
+    return this.getPublic();
+  },
+
+  async clearBranding(kind: 'logo' | 'favicon') {
+    const key = kind === 'logo' ? 'logoUrl' : 'faviconUrl';
+    await prisma.appSetting.upsert({ where: { key }, update: { value: '' }, create: { key, value: '' } });
+    return this.getPublic();
+  },
+};

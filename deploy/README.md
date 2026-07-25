@@ -1,0 +1,90 @@
+# Portal aukcyjny — deploy produkcyjny
+
+Stack: PostgreSQL 16 + backend (Fastify + Prisma) + frontend (Next.js 16, standalone).
+Wszystko uruchamiane przez Docker Compose. Konwencja wg wzorca "Wzór API".
+
+## 1. Konfiguracja
+
+Skopiuj plik przykładowy i wypełnij wartości:
+
+```bash
+cp deploy/prod/.env.example deploy/prod/.env
+# uzupełnij POSTGRES_PASSWORD, SECRET_KEY, ADMIN_EMAIL, ADMIN_PASSWORD,
+# domeny (FRONTEND_URL / CORS_ORIGINS / NEXT_PUBLIC_API_URL / NEXT_PUBLIC_API_ORIGIN)
+# oraz opcjonalnie SMTP_*.
+```
+
+Generowanie sekretów:
+
+```bash
+openssl rand -base64 32   # POSTGRES_PASSWORD
+openssl rand -hex 64      # SECRET_KEY
+```
+
+## 2. Build i start — wybierz wariant
+
+Są trzy warianty (ten sam kod, różny sposób wpięcia w HTTPS/proxy):
+
+### Wariant A — „pod klucz" z wbudowanym Caddy (zalecany na świeży serwer)
+Automatyczny HTTPS (Let's Encrypt), jedna komenda, nie wymaga osobnego proxy.
+W `.env` dodatkowo ustaw `DOMAIN` (np. `aukcje.przyklad.pl`) i `ACME_EMAIL`.
+Wymaga: rekord A domeny → IP serwera oraz otwarte porty **80 i 443**.
+
+```bash
+docker compose -f deploy/prod/docker-compose.caddy.yml up -d --build
+```
+
+### Wariant B — reverse-proxy na hoście (ręczny nginx / Caddy w systemd)
+Publikuje porty na `127.0.0.1` (frontend:4901, backend:4900); HTTPS robi proxy hosta.
+
+```bash
+docker compose -f deploy/prod/docker-compose.hostproxy.yml up -d --build
+# następnie: nginx wg deploy/prod/nginx.conf.example + certbot,
+#            albo Caddy na hoście z analogicznym routingiem.
+```
+
+### Wariant C — wspólny, kontenerowy reverse-proxy (jak we „Wzór API")
+Dołącza frontend/backend do zewnętrznej sieci `web`, na której siedzi wspólne proxy.
+
+```bash
+docker network create web   # jeśli jeszcze nie istnieje
+docker compose -f deploy/prod/docker-compose.yml up -d --build
+```
+
+Przy starcie backend automatycznie:
+- uruchamia migracje bazy (`prisma migrate deploy`),
+- tworzy pierwszego administratora z `ADMIN_EMAIL` / `ADMIN_PASSWORD`
+  (tylko jeśli w bazie nie ma jeszcze konta admina).
+
+> NIE uruchamiaj seeda demo na produkcji (`npm run prisma:seed`) — zawiera dane
+> testowe. Na produkcji wystarczy automatyczny bootstrap admina powyżej.
+
+## 3. Reverse proxy / DNS
+
+Routing (niezależnie od wariantu) — vhost domeny frontu:
+
+- `https://aukcje.przyklad.pl/`         → `frontend:4901`
+- `https://aukcje.przyklad.pl/api/...`  → `backend:4900`
+- `https://aukcje.przyklad.pl/uploads/` → `backend:4900` (zdjęcia / logo)
+
+Skieruj rekord A domeny na IP serwera. Pliki gotowej konfiguracji:
+- **Caddy** (wariant A): [Caddyfile](prod/Caddyfile) — używany automatycznie.
+- **nginx** (wariant B): [nginx.conf.example](prod/nginx.conf.example).
+
+## 4. Backup
+
+Baza danych:
+
+```bash
+docker compose -f deploy/prod/docker-compose.yml exec postgres \
+  pg_dump -U aukcje aukcje > backup.sql
+```
+
+Pliki (galeria zdjęć, logo) leżą na wolumenie `uploads_data` (montowany w
+backendzie jako `/app/storage`). Backupuj ten wolumen razem z bazą — inaczej
+przy odtwarzaniu bazy zdjęcia nie będą się zgadzać z rekordami.
+
+## Wolumeny
+
+- `postgres_data` — dane PostgreSQL.
+- `uploads_data` — pliki uploadowane przez portal (`/app/storage`).

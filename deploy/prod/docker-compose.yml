@@ -1,0 +1,101 @@
+name: aukcje-prod
+
+# =============================================================================
+# Portal aukcyjny — produkcja (Postgres + backend Fastify + frontend Next.js).
+#
+# REVERSE PROXY (na zewnętrznej sieci `web`):
+#   Vhost musi kierować ruch domeny frontu na kontenery wg ścieżki:
+#     https://aukcje.przyklad.pl/           -> frontend:4901
+#     https://aukcje.przyklad.pl/api/...     -> backend:4900
+#     https://aukcje.przyklad.pl/uploads/... -> backend:4900   (galeria zdjęć / logo)
+#   Analogicznie do Wzoru API — proxy jest wspólny dla wielu projektów i siedzi
+#   na sieci `web` (external). Backend NIE jest wystawiony wprost na internet,
+#   rozmawia z frontem tylko przez proxy oraz z Postgresem przez sieć `internal`.
+# =============================================================================
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: aukcje-prod-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: aukcje
+      POSTGRES_USER: aukcje
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD required}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aukcje"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build:
+      context: ../../backend
+      dockerfile: Dockerfile
+    image: aukcje-prod-backend:latest
+    container_name: aukcje-backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      FASTIFY_PORT: 4900
+      DATABASE_URL: postgresql://aukcje:${POSTGRES_PASSWORD}@postgres:5432/aukcje?schema=public
+      SECRET_KEY: ${SECRET_KEY:?required}
+      # Katalog na uploady (galeria zdjęć, logo) — MUSI być na wolumenie,
+      # inaczej pliki giną przy redeployu (patrz volume uploads_data niżej).
+      STORAGE_DIR: /app/storage
+      FRONTEND_URL: ${FRONTEND_URL}
+      CORS_ORIGINS: ${CORS_ORIGINS}
+      # Pierwszy admin — tworzony automatycznie przy starcie, jeśli baza pusta.
+      ADMIN_EMAIL: ${ADMIN_EMAIL}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+      # SMTP (opcjonalny — bez niego maile są wyłączone, API i tak zwraca linki).
+      SMTP_HOST: ${SMTP_HOST}
+      SMTP_PORT: ${SMTP_PORT}
+      SMTP_SECURE: ${SMTP_SECURE}
+      SMTP_USER: ${SMTP_USER}
+      SMTP_PASS: ${SMTP_PASS}
+      SMTP_FROM: ${SMTP_FROM}
+    volumes:
+      - uploads_data:/app/storage
+    networks:
+      - internal
+      - web
+    command: sh -c "npx prisma migrate deploy && node dist/app.js"
+
+  frontend:
+    build:
+      context: ../../frontend
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL}
+    image: aukcje-prod-frontend:latest
+    container_name: aukcje-frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    environment:
+      NODE_ENV: production
+      PORT: 4901
+      # NEXT_PUBLIC_API_URL jest inline'owane do bundla przy buildzie (build-arg),
+      # ale trzymamy też w runtime dla spójności.
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL}
+      # Origin backendu do rewrite'ów /uploads (patrz next.config.ts).
+      NEXT_PUBLIC_API_ORIGIN: ${NEXT_PUBLIC_API_ORIGIN}
+    networks:
+      - web
+
+networks:
+  internal:
+  web:
+    external: true
+
+volumes:
+  postgres_data:
+  uploads_data:

@@ -1,0 +1,107 @@
+name: aukcje-prod
+
+# =============================================================================
+# Wariant „pod klucz" — self-contained z wbudowanym Caddy (automatyczny HTTPS).
+# Nie wymaga zewnętrznej sieci ani osobnego reverse-proxy. Jedna komenda:
+#
+#   docker compose -f deploy/prod/docker-compose.caddy.yml up -d --build
+#
+# Wymagania:
+#   - domena (np. aukcje.przyklad.pl) z rekordem A wskazującym na IP serwera,
+#   - otwarte porty 80 i 443 na serwerze,
+#   - wypełniony .env (patrz .env.example) + DOMAIN i ACME_EMAIL.
+# =============================================================================
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: aukcje-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: aukcje
+      POSTGRES_USER: aukcje
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD required}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks: [appnet]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aukcje"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build:
+      context: ../../backend
+      dockerfile: Dockerfile
+    image: aukcje-backend:latest
+    container_name: aukcje-backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      FASTIFY_PORT: 4900
+      DATABASE_URL: postgresql://aukcje:${POSTGRES_PASSWORD}@postgres:5432/aukcje?schema=public
+      SECRET_KEY: ${SECRET_KEY:?required}
+      STORAGE_DIR: /app/storage
+      FRONTEND_URL: ${FRONTEND_URL}
+      CORS_ORIGINS: ${CORS_ORIGINS}
+      ADMIN_EMAIL: ${ADMIN_EMAIL}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+      # SMTP opcjonalny (można też ustawić później w panelu admina)
+      SMTP_HOST: ${SMTP_HOST}
+      SMTP_PORT: ${SMTP_PORT}
+      SMTP_SECURE: ${SMTP_SECURE}
+      SMTP_USER: ${SMTP_USER}
+      SMTP_PASS: ${SMTP_PASS}
+      SMTP_FROM: ${SMTP_FROM}
+    volumes:
+      - uploads_data:/app/storage
+    networks: [appnet]
+    command: sh -c "npx prisma migrate deploy && node dist/app.js"
+
+  frontend:
+    build:
+      context: ../../frontend
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL}
+    image: aukcje-frontend:latest
+    container_name: aukcje-frontend
+    restart: unless-stopped
+    depends_on: [backend]
+    environment:
+      NODE_ENV: production
+      PORT: 4901
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL}
+      NEXT_PUBLIC_API_ORIGIN: ${NEXT_PUBLIC_API_ORIGIN}
+    networks: [appnet]
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: aukcje-caddy
+    restart: unless-stopped
+    depends_on: [frontend, backend]
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DOMAIN: ${DOMAIN:?DOMAIN required (np. aukcje.przyklad.pl)}
+      ACME_EMAIL: ${ACME_EMAIL:?ACME_EMAIL required}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks: [appnet]
+
+networks:
+  appnet:
+
+volumes:
+  postgres_data:
+  uploads_data:
+  caddy_data:
+  caddy_config:

@@ -1,0 +1,180 @@
+'use client';
+
+import React, { useState } from 'react';
+import { Layout, Menu, Typography, Tag, Button, Dropdown, Avatar, Grid, Modal, Descriptions } from 'antd';
+import {
+  CarOutlined, AppstoreOutlined, TeamOutlined, MenuOutlined, SettingOutlined,
+  DollarOutlined, LogoutOutlined, UserOutlined, TrophyOutlined, QuestionCircleOutlined,
+  PhoneOutlined, MailOutlined,
+} from '@ant-design/icons';
+import { usePathname, useRouter } from 'next/navigation';
+import { useAuthStore } from '@/stores/authStore';
+import { useBranding, hasContact } from '@/lib/useBranding';
+import type { Role } from '@/types';
+
+const { Sider, Header, Content } = Layout;
+const { Title, Text } = Typography;
+
+const ROLE_LABEL: Record<Role, { label: string; color: string }> = {
+  ADMIN: { label: 'Administrator', color: 'red' },
+  IMPORTER_EDITOR: { label: 'Importer', color: 'blue' },
+  DEALER: { label: 'Dealer', color: 'green' },
+};
+
+function menuForRole(role: Role) {
+  if (role === 'DEALER') {
+    return [
+      { key: '/dealer/aukcje', icon: <TrophyOutlined />, label: 'Aukcje' },
+      { key: '/dealer/moje-oferty', icon: <DollarOutlined />, label: 'Moje oferty' },
+    ];
+  }
+  const items = [
+    { key: '/importer/aukcje', icon: <TrophyOutlined />, label: 'Aukcje' },
+    { key: '/importer/ogloszenia', icon: <CarOutlined />, label: 'Ogłoszenia' },
+    { key: '/importer/slownik', icon: <AppstoreOutlined />, label: 'Słownik wyposażenia' },
+  ];
+  if (role === 'ADMIN') {
+    items.push({ key: '/importer/uzytkownicy', icon: <TeamOutlined />, label: 'Użytkownicy' });
+    items.push({ key: '/importer/ustawienia', icon: <SettingOutlined />, label: 'Ustawienia' });
+  }
+  return items;
+}
+
+export default function AppShell({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
+  const router = useRouter();
+  const user = useAuthStore((s) => s.user);
+  const logout = useAuthStore((s) => s.logout);
+  const [collapsed, setCollapsed] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const screens = Grid.useBreakpoint();
+  const isMobile = !screens.lg;
+  const branding = useBranding();
+
+  if (!user) return null;
+  const items = menuForRole(user.role);
+
+  // Dopasuj zaznaczenie do najdłuższego pasującego prefiksu
+  const selected =
+    items.map((i) => i.key).filter((k) => pathname.startsWith(k)).sort((a, b) => b.length - a.length)[0] || pathname;
+
+  const handleLogout = () => {
+    logout();
+    router.replace('/login');
+  };
+
+  return (
+    <Layout style={{ minHeight: '100vh' }}>
+      {/* Na mobile panel boczny wysuwa się jako nakładka nad treścią */}
+      {isMobile && !collapsed && (
+        <div
+          onClick={() => setCollapsed(true)}
+          style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 90 }}
+        />
+      )}
+      <Sider
+        trigger={null}
+        collapsible
+        collapsed={collapsed}
+        collapsedWidth={0}
+        width={240}
+        breakpoint="lg"
+        onBreakpoint={(broken) => setCollapsed(broken)}
+        style={
+          isMobile
+            ? { position: 'fixed', height: '100vh', left: 0, top: 0, zIndex: 100, borderRight: '1px solid rgba(255,255,255,0.06)' }
+            : { borderRight: '1px solid rgba(255,255,255,0.06)' }
+        }
+      >
+        <div style={{ padding: '20px 16px', display: 'flex', alignItems: 'center', gap: 10 }}>
+          {branding.logoUrl ? (
+            <img src={branding.logoUrl} alt="logo" style={{ maxHeight: 32, maxWidth: 160, objectFit: 'contain' }} />
+          ) : (
+            <>
+              <CarOutlined style={{ fontSize: 24, color: '#0a84ff' }} />
+              <Title level={5} style={{ margin: 0 }}>{branding.portalName}</Title>
+            </>
+          )}
+        </div>
+        <Menu
+          theme="dark"
+          mode="inline"
+          selectedKeys={[selected]}
+          items={items}
+          onClick={({ key }) => {
+            router.push(key);
+            if (isMobile) setCollapsed(true);
+          }}
+        />
+      </Sider>
+      <Layout>
+        <Header
+          style={{
+            display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12,
+            padding: '0 16px', borderBottom: '1px solid rgba(255,255,255,0.06)',
+          }}
+        >
+          <Button
+            type="text"
+            icon={<MenuOutlined />}
+            onClick={() => setCollapsed((c) => !c)}
+            style={{ fontSize: 18 }}
+            aria-label="Przełącz menu"
+          />
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            {hasContact(branding) && (
+              <Button type="text" icon={<QuestionCircleOutlined />} onClick={() => setHelpOpen(true)}>
+                {!isMobile && 'Pomoc'}
+              </Button>
+            )}
+            <Tag color={ROLE_LABEL[user.role].color}>{ROLE_LABEL[user.role].label}</Tag>
+            <Dropdown
+              menu={{
+                items: [
+                  { key: 'logout', icon: <LogoutOutlined />, label: 'Wyloguj', onClick: handleLogout },
+                ],
+              }}
+            >
+              <Button type="text" style={{ height: 'auto', padding: '4px 8px' }}>
+                <Avatar size="small" icon={<UserOutlined />} style={{ marginRight: 8 }} />
+                <span>
+                  <Text strong style={{ display: 'block', lineHeight: 1.1 }}>{user.fullName}</Text>
+                  {user.companyName && <Text type="secondary" style={{ fontSize: 12 }}>{user.companyName}</Text>}
+                </span>
+              </Button>
+            </Dropdown>
+          </div>
+        </Header>
+        <Content style={{ padding: 24, overflow: 'auto' }}>{children}</Content>
+      </Layout>
+
+      <Modal
+        title="Pomoc i kontakt"
+        open={helpOpen}
+        onCancel={() => setHelpOpen(false)}
+        footer={null}
+      >
+        <Descriptions column={1} size="small" styles={{ label: { width: 120 } }}>
+          {branding.contactPersonName && (
+            <Descriptions.Item label="Kontakt">{branding.contactPersonName}</Descriptions.Item>
+          )}
+          {branding.contactPhone && (
+            <Descriptions.Item label={<><PhoneOutlined /> Telefon</>}>
+              <a href={`tel:${branding.contactPhone.replace(/\s/g, '')}`}>{branding.contactPhone}</a>
+            </Descriptions.Item>
+          )}
+          {branding.contactEmail && (
+            <Descriptions.Item label={<><MailOutlined /> E-mail</>}>
+              <a href={`mailto:${branding.contactEmail}`}>{branding.contactEmail}</a>
+            </Descriptions.Item>
+          )}
+        </Descriptions>
+        {branding.helpText && (
+          <Text style={{ display: 'block', marginTop: 8, whiteSpace: 'pre-line' }} type="secondary">
+            {branding.helpText}
+          </Text>
+        )}
+      </Modal>
+    </Layout>
+  );
+}

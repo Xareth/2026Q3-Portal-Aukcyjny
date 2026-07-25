@@ -1,0 +1,373 @@
+// Portal aukcyjny samochodów używanych — schemat bazy danych.
+// Stack: PostgreSQL + Prisma. Konwencja wg wzorca "Wzór API".
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// USTAWIENIA GLOBALNE PORTALU (klucz-wartość)
+// ─────────────────────────────────────────────────────────────────────────────
+
+// Konfiguracja brandingu i kontaktu: nazwa portalu, logo, favicon,
+// telefon/e-mail kontaktowy, tekst pomocy. Zarządzane przez administratora.
+model AppSetting {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// UŻYTKOWNICY I UPRAWNIENIA
+// ─────────────────────────────────────────────────────────────────────────────
+
+// Role systemowe:
+//  - ADMIN           — pełny dostęp (importer), zarządza użytkownikami i konfiguracją
+//  - IMPORTER_EDITOR  — pracownik importera: wystawia ogłoszenia i zarządza aukcjami
+//  - DEALER           — dealer: przegląda aukcje i składa oferty (brutto)
+enum Role {
+  ADMIN
+  IMPORTER_EDITOR
+  DEALER
+}
+
+model User {
+  id          String   @id @default(uuid())
+  email       String   @unique
+  password    String
+  fullName    String
+  role        Role     @default(DEALER)
+  isActive    Boolean  @default(true)
+
+  // Dane dealera (wypełnione dla roli DEALER; 1 konto = 1 dealer)
+  companyName String? // nazwa firmy dealera
+  nip         String? // NIP dealera
+  phone       String?
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relacje
+  listingsCreated Listing[] @relation("ListingCreatedBy")
+  bids            Bid[]
+  auctionsAwarded Auction[] @relation("AuctionAwardedBy")
+  passwordTokens  PasswordToken[]
+  apiKeys         ApiKey[]
+
+  @@index([role])
+}
+
+// Klucz API — dostęp programistyczny do API „w imieniu" konkretnego użytkownika
+// (dziedziczy jego rolę). Pełny klucz pokazywany tylko raz przy tworzeniu; w bazie hash.
+model ApiKey {
+  id          String    @id @default(uuid())
+  name        String
+  prefix      String // widoczny fragment klucza (np. pak_ab12cd…)
+  keyHash     String    @unique // SHA-256 pełnego klucza
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  isActive    Boolean   @default(true)
+  lastUsedAt  DateTime?
+  createdById String?
+  createdAt   DateTime  @default(now())
+
+  @@index([userId])
+}
+
+// Token do ustawienia hasła: zaproszenie (INVITE) lub reset (RESET).
+enum PasswordTokenType {
+  INVITE
+  RESET
+}
+
+model PasswordToken {
+  id        String            @id @default(uuid())
+  token     String            @unique
+  type      PasswordTokenType
+  userId    String
+  user      User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime          @default(now())
+
+  @@index([userId])
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// OGŁOSZENIE / POJAZD
+// ─────────────────────────────────────────────────────────────────────────────
+
+enum FuelType {
+  BENZYNA
+  DIESEL
+  HYBRYDA
+  HYBRYDA_PLUG_IN
+  ELEKTRYCZNY
+  LPG
+  CNG
+  WODOR
+  INNE
+}
+
+enum GearboxType {
+  MANUALNA
+  AUTOMATYCZNA
+  POLAUTOMATYCZNA
+  BEZSTOPNIOWA_CVT
+}
+
+enum DriveType {
+  PRZEDNI
+  TYLNY
+  NA_CZTERY_KOLA
+}
+
+enum WheelsSeason {
+  LATO
+  ZIMA
+  WIELOSEZONOWE
+}
+
+enum ListingStatus {
+  DRAFT     // szkic — tylko importer widzi
+  PUBLISHED // opublikowane — może trafić na aukcję
+  ARCHIVED  // zarchiwizowane
+}
+
+model Listing {
+  id                 String        @id @default(uuid())
+  status             ListingStatus @default(DRAFT)
+
+  // ── Identyfikacja pojazdu
+  vin                String
+  numerRejestracyjny String?
+  rokProdukcji       Int?
+  marka              String
+  model              String
+  wersja             String?
+  nadwozie           String? // typ nadwozia: SUV, Kombi, Sedan, Hatchback...
+  segment            String? // A, B, C, D, E, F, SUV...
+
+  // ── Rejestracja / przebieg
+  dataRejestracji    DateTime? // data aktualnej rejestracji
+  data1stRejestracji DateTime? // data pierwszej rejestracji
+  przebieg           Int? // km
+
+  // ── Napęd / silnik
+  silnikPojemnosc Int? // cm3
+  silnikNazwa     String?
+  moc             Int? // KM
+  rodzajPaliwa    FuelType?
+  skrzyniaRodzaj  GearboxType?
+  skrzyniaNazwa   String?
+  naped           DriveType?
+
+  // ── Nadwozie / wygląd
+  kolorZewnetrzny String? // kolor podstawowy (np. Czarny)
+  kolorNazwa      String? // nazwa handlowa koloru
+  tapicerkaRodzaj String? // Materiał / Skóra / Półskóra / Zamsz
+  tapicerkaNazwa  String?
+  kola            String? // opis kół / felg
+  kolaSezon       WheelsSeason?
+  liczbaMiejsc    Int?
+  liczbaDrzwi     Int?
+
+  // ── Elektryk
+  stanBaterii Int? // SOH baterii w % (dla EV)
+
+  // ── Zakup / VAT / cena wywoławcza importera
+  rodzajZakupu String? // FV 23%, VAT-marża, faktura VAT...
+  cenaNetto    Decimal? @db.Decimal(12, 2)
+  cenaBrutto   Decimal? @db.Decimal(12, 2)
+  vat          Decimal? @db.Decimal(12, 2) // kwota VAT
+  vatStawka    Int? // stawka VAT w % (23, 0...)
+  czyPowypadkowy Boolean @default(false)
+
+  // ── Metadane
+  opis        String? // dodatkowy opis
+  createdById String?
+  createdBy   User?   @relation("ListingCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relacje
+  photos    Photo[]
+  equipment ListingEquipment[]
+  auction   Auction?
+
+  @@index([status])
+  @@index([marka, model])
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// GALERIA ZDJĘĆ
+// ─────────────────────────────────────────────────────────────────────────────
+
+model Photo {
+  id         String  @id @default(uuid())
+  listingId  String
+  listing    Listing @relation(fields: [listingId], references: [id], onDelete: Cascade)
+
+  filename   String // nazwa pliku na dysku
+  url        String // publiczny URL (/uploads/...)
+  mimeType   String?
+  size       Int?
+  isMain     Boolean @default(false) // zdjęcie główne
+  order      Int     @default(0)
+
+  createdAt  DateTime @default(now())
+
+  @@index([listingId])
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SŁOWNIK WYPOSAŻENIA (definiowalny)
+// ─────────────────────────────────────────────────────────────────────────────
+
+// Typ pola słownika:
+//  - BOOLEAN — Jest / Brak
+//  - ENUM    — pojedynczy wybór z listy opcji
+//  - MULTI   — wielokrotny wybór z listy opcji
+//  - TEXT    — dowolny tekst (np. marka audio, rozmiar opony)
+enum EquipmentFieldType {
+  BOOLEAN
+  ENUM
+  MULTI
+  TEXT
+}
+
+// Grupa wyposażenia — odpowiada nagłówkom SHOW_* z arkusza importera.
+model EquipmentGroup {
+  id        String   @id @default(uuid())
+  code      String   @unique // np. SHOW_SYSTEMY_WSPOMAGANIE
+  name      String // czytelna nazwa: "Systemy wspomagania"
+  order     Int      @default(0)
+  isActive  Boolean  @default(true)
+
+  fields    EquipmentField[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([order])
+}
+
+// Pole wyposażenia — pojedyncza cecha (ABS, ESC, Czujniki parkowania...).
+model EquipmentField {
+  id       String             @id @default(uuid())
+  groupId  String
+  group    EquipmentGroup     @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  code     String             @unique // np. ABS, CZUJNIKI_PARKOWANIA
+  name     String // czytelna nazwa
+  type     EquipmentFieldType @default(BOOLEAN)
+  options  String[] // opcje dla ENUM/MULTI (np. ["Ledowe","Halogenowe","Matrycowe"])
+  order    Int                @default(0)
+  isActive Boolean            @default(true)
+
+  values    ListingEquipment[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([groupId, order])
+}
+
+// Wartość wyposażenia przypisana do ogłoszenia.
+model ListingEquipment {
+  id        String         @id @default(uuid())
+  listingId String
+  listing   Listing        @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  fieldId   String
+  field     EquipmentField @relation(fields: [fieldId], references: [id], onDelete: Cascade)
+
+  // Interpretacja value wg field.type:
+  //  BOOLEAN -> "true"/"false"
+  //  ENUM    -> jedna z field.options
+  //  MULTI   -> JSON-string tablicy wybranych opcji, np. ["Tylne","Przednie"]
+  //  TEXT    -> dowolny tekst
+  value     String
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([listingId, fieldId])
+  @@index([listingId])
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// AUKCJE I OFERTY
+// ─────────────────────────────────────────────────────────────────────────────
+
+// Status aukcji:
+//  - DRAFT     — szkic, nie rozpoczęta
+//  - SCHEDULED — zaplanowana (ustawione startAt/endAt, jeszcze nie wystartowała)
+//  - ACTIVE    — trwa (przyjmuje oferty)
+//  - ENDED     — zakończona czasowo, czeka na decyzję importera
+//  - AWARDED   — rozstrzygnięta (importer wskazał zwycięzcę)
+//  - CANCELLED — anulowana
+enum AuctionStatus {
+  DRAFT
+  SCHEDULED
+  ACTIVE
+  ENDED
+  AWARDED
+  CANCELLED
+}
+
+model Auction {
+  id        String        @id @default(uuid())
+  listingId String        @unique
+  listing   Listing       @relation(fields: [listingId], references: [id], onDelete: Cascade)
+
+  status    AuctionStatus @default(DRAFT)
+
+  // Harmonogram
+  startAt   DateTime?
+  endAt     DateTime?
+
+  // Parametry licytacji (kwoty brutto)
+  cenaWywolawcza Decimal? @db.Decimal(12, 2) // minimalna pierwsza oferta (brutto)
+  minPostapienie Decimal  @default(500) @db.Decimal(12, 2) // krok postąpienia (brutto)
+
+  // Anti-sniping: jeśli oferta wpłynie, gdy do końca zostało <= tylu minut,
+  // koniec zostaje przesunięty tak, by pozostało dokładnie tyle minut od teraz.
+  // 0 = wyłączone.
+  antiSnipingMinutes Int @default(5)
+
+  // Rozstrzygnięcie ręczne przez importera
+  awardedBidId String? @unique
+  awardedBid   Bid?    @relation("AwardedBid", fields: [awardedBidId], references: [id], onDelete: SetNull)
+  awardedById  String?
+  awardedBy    User?   @relation("AuctionAwardedBy", fields: [awardedById], references: [id], onDelete: SetNull)
+  awardedAt    DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  bids Bid[] @relation("AuctionBids")
+
+  @@index([status])
+  @@index([endAt])
+}
+
+model Bid {
+  id        String   @id @default(uuid())
+  auctionId String
+  auction   Auction  @relation("AuctionBids", fields: [auctionId], references: [id], onDelete: Cascade)
+  dealerId  String
+  dealer    User     @relation(fields: [dealerId], references: [id], onDelete: Cascade)
+
+  amount    Decimal  @db.Decimal(12, 2) // kwota brutto
+
+  createdAt DateTime @default(now())
+
+  // Odwrotna strona relacji "zwycięska oferta"
+  awardedFor Auction? @relation("AwardedBid")
+
+  @@index([auctionId, amount])
+  @@index([dealerId])
+}

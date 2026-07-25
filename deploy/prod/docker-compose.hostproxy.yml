@@ -1,0 +1,87 @@
+name: aukcje-prod
+
+# =============================================================================
+# Wariant dla reverse-proxy zainstalowanego NA HOŚCIE (nginx / Caddy w systemd).
+# Publikuje porty tylko na 127.0.0.1 (nie na świat) — proxy hosta kieruje ruch:
+#     :4901 -> frontend   |   :4900 -> backend (/api, /uploads)
+# Uruchomienie:
+#   docker compose -f deploy/prod/docker-compose.hostproxy.yml up -d --build
+# Następnie skonfiguruj proxy hosta (patrz nginx.conf.example lub użyj Caddy).
+# =============================================================================
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: aukcje-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: aukcje
+      POSTGRES_USER: aukcje
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD required}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks: [appnet]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aukcje"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build:
+      context: ../../backend
+      dockerfile: Dockerfile
+    image: aukcje-backend:latest
+    container_name: aukcje-backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      FASTIFY_PORT: 4900
+      DATABASE_URL: postgresql://aukcje:${POSTGRES_PASSWORD}@postgres:5432/aukcje?schema=public
+      SECRET_KEY: ${SECRET_KEY:?required}
+      STORAGE_DIR: /app/storage
+      FRONTEND_URL: ${FRONTEND_URL}
+      CORS_ORIGINS: ${CORS_ORIGINS}
+      ADMIN_EMAIL: ${ADMIN_EMAIL}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+      SMTP_HOST: ${SMTP_HOST}
+      SMTP_PORT: ${SMTP_PORT}
+      SMTP_SECURE: ${SMTP_SECURE}
+      SMTP_USER: ${SMTP_USER}
+      SMTP_PASS: ${SMTP_PASS}
+      SMTP_FROM: ${SMTP_FROM}
+    volumes:
+      - uploads_data:/app/storage
+    ports:
+      - "127.0.0.1:4900:4900"
+    networks: [appnet]
+    command: sh -c "npx prisma migrate deploy && node dist/app.js"
+
+  frontend:
+    build:
+      context: ../../frontend
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL}
+    image: aukcje-frontend:latest
+    container_name: aukcje-frontend
+    restart: unless-stopped
+    depends_on: [backend]
+    environment:
+      NODE_ENV: production
+      PORT: 4901
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL}
+      NEXT_PUBLIC_API_ORIGIN: ${NEXT_PUBLIC_API_ORIGIN}
+    ports:
+      - "127.0.0.1:4901:4901"
+    networks: [appnet]
+
+networks:
+  appnet:
+
+volumes:
+  postgres_data:
+  uploads_data:

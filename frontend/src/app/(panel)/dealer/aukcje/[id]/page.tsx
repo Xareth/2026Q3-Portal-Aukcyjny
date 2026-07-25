@@ -1,0 +1,173 @@
+'use client';
+
+import React, { useState, use } from 'react';
+import useSWR from 'swr';
+import { useRouter } from 'next/navigation';
+import {
+  Row, Col, Card, Tag, Typography, Statistic, Button, InputNumber, Divider,
+  Spin, Alert, App, Descriptions, Result, Tabs,
+} from 'antd';
+import { ArrowLeftOutlined, ClockCircleOutlined, FireOutlined, TrophyOutlined } from '@ant-design/icons';
+import { fetcher } from '@/lib/swr';
+import api, { apiError } from '@/lib/api';
+import { formatPLN, AUCTION_STATUS } from '@/lib/format';
+import Gallery from '@/components/Gallery';
+import VehicleSpecs from '@/components/VehicleSpecs';
+import EquipmentView from '@/components/EquipmentView';
+import Countdown from '@/components/Countdown';
+
+const { Title, Text } = Typography;
+
+export default function DealerAuctionDetail({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = use(params);
+  const router = useRouter();
+  const { message } = App.useApp();
+  const { data, error, isLoading, mutate } = useSWR(`/auctions/${id}/view`, fetcher, { refreshInterval: 10000 });
+  const [amount, setAmount] = useState<number | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  if (isLoading) return <Spin size="large" style={{ display: 'block', margin: '80px auto' }} />;
+  if (error) return <Alert type="error" message="Nie udało się pobrać aukcji" />;
+
+  const a = data;
+  const isActive = a.status === 'ACTIVE';
+  const statusMeta = AUCTION_STATUS[a.status as keyof typeof AUCTION_STATUS];
+
+  const placeBid = async () => {
+    if (!amount) return;
+    if (a.minNextBid && amount < a.minNextBid) {
+      message.error(`Minimalna oferta to ${formatPLN(a.minNextBid)}`);
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const { data: res } = await api.post(`/auctions/${id}/bids`, { amount });
+      message.success('Oferta złożona — prowadzisz!');
+      if (res?.extended) {
+        message.info(`Aukcja przedłużona — do końca pozostało ${res.antiSnipingMinutes} min.`);
+      }
+      setAmount(null);
+      mutate();
+    } catch (e) {
+      message.error(apiError(e, 'Nie udało się złożyć oferty'));
+      mutate();
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div>
+      <Button icon={<ArrowLeftOutlined />} type="text" onClick={() => router.push('/dealer/aukcje')} style={{ marginBottom: 12 }}>
+        Wróć do aukcji
+      </Button>
+
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+        <Title level={3} style={{ margin: 0 }}>
+          {a.listing.marka} {a.listing.model} <Text type="secondary" style={{ fontSize: 16 }}>{a.listing.wersja}</Text>
+        </Title>
+        <Tag color={statusMeta.color} style={{ fontSize: 14, padding: '2px 10px' }}>{statusMeta.label}</Tag>
+      </div>
+
+      <Row gutter={[20, 20]} style={{ marginTop: 16 }}>
+        <Col xs={24} lg={15}>
+          <Gallery photos={a.listing.photos || []} />
+        </Col>
+
+        <Col xs={24} lg={9}>
+          <Card className="apple-card">
+            {a.status === 'AWARDED' ? (
+              <Result
+                status={a.iWon ? 'success' : 'info'}
+                icon={<TrophyOutlined />}
+                title={a.iWon ? 'Wygrałeś tę aukcję!' : 'Aukcja rozstrzygnięta'}
+                subTitle={a.iWon ? 'Importer skontaktuje się w sprawie finalizacji.' : 'Zwycięzcą został inny oferent.'}
+              />
+            ) : (
+              <>
+                <Statistic
+                  title={<span><FireOutlined /> Aktualnie najwyższa oferta</span>}
+                  value={a.currentHighest ?? 0}
+                  formatter={(v) => (a.currentHighest ? formatPLN(Number(v)) : 'brak ofert')}
+                  valueStyle={{ color: '#0a84ff', fontSize: 30 }}
+                />
+
+                <div style={{ marginTop: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <Text type="secondary"><ClockCircleOutlined /> Pozostało</Text>
+                  <Countdown endAt={a.endAt} size="large" onExpire={() => mutate()} />
+                </div>
+                <div style={{ marginTop: 6, display: 'flex', justifyContent: 'space-between' }}>
+                  <Text type="secondary">Twoja najlepsza oferta</Text>
+                  <Text strong>{a.myBestBid ? formatPLN(a.myBestBid) : '—'}</Text>
+                </div>
+                <div style={{ marginTop: 6, display: 'flex', justifyContent: 'space-between' }}>
+                  <Text type="secondary">Twój status</Text>
+                  {a.amILeading ? <Tag color="green">Prowadzisz</Tag> : a.myBestBid ? <Tag color="orange">Przebity</Tag> : <Tag>Brak oferty</Tag>}
+                </div>
+
+                <Divider style={{ margin: '16px 0' }} />
+
+                {isActive ? (
+                  <>
+                    <Text type="secondary" style={{ fontSize: 13 }}>
+                      Minimalna oferta: <b>{a.minNextBid ? formatPLN(a.minNextBid) : 'dowolna dodatnia'}</b>
+                      {' '}(postąpienie {formatPLN(a.minPostapienie)})
+                    </Text>
+                    {a.antiSnipingMinutes > 0 && (
+                      <div>
+                        <Text type="secondary" style={{ fontSize: 12 }}>
+                          <ClockCircleOutlined /> Oferta w ostatnich {a.antiSnipingMinutes} min przedłuża aukcję.
+                        </Text>
+                      </div>
+                    )}
+                    <InputNumber
+                      style={{ width: '100%', marginTop: 8 }}
+                      size="large"
+                      min={a.minNextBid || 1}
+                      step={a.minPostapienie}
+                      value={amount}
+                      onChange={setAmount}
+                      addonAfter="zł brutto"
+                      placeholder={a.minNextBid ? String(a.minNextBid) : 'Kwota'}
+                      formatter={(v) => `${v}`.replace(/\B(?=(\d{3})+(?!\d))/g, ' ')}
+                      parser={(v) => Number((v || '').replace(/\s/g, ''))}
+                    />
+                    <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+                      <Button onClick={() => setAmount(a.minNextBid || null)}>Min.</Button>
+                      <Button type="primary" block loading={submitting} onClick={placeBid} disabled={a.amILeading}>
+                        {a.amILeading ? 'Prowadzisz' : 'Złóż ofertę'}
+                      </Button>
+                    </div>
+                    {a.amILeading && <Text type="secondary" style={{ fontSize: 12, display: 'block', marginTop: 6 }}>Już prowadzisz — poczekaj na ewentualne przebicie.</Text>}
+                  </>
+                ) : (
+                  <Alert type="info" showIcon message="Aukcja nie przyjmuje obecnie ofert." />
+                )}
+              </>
+            )}
+          </Card>
+        </Col>
+      </Row>
+
+      <Card style={{ marginTop: 20 }} className="apple-card">
+        <Tabs
+          items={[
+            {
+              key: 'specs',
+              label: 'Dane pojazdu',
+              children: <VehicleSpecs listing={a.listing} />,
+            },
+            {
+              key: 'eq',
+              label: 'Wyposażenie',
+              children: <EquipmentView equipment={a.listing.equipment || []} />,
+            },
+            ...(a.listing.opis
+              ? [{ key: 'opis', label: 'Opis', children: <Descriptions column={1}><Descriptions.Item>{a.listing.opis}</Descriptions.Item></Descriptions> }]
+              : []),
+          ]}
+        />
+      </Card>
+    </div>
+  );
+}
