@@ -152,6 +152,8 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             <Dropdown
               menu={{
                 items: [
+                  { key: 'profil', icon: <UserOutlined />, label: 'Profil', onClick: () => router.push('/profil') },
+                  { type: 'divider' },
                   { key: 'logout', icon: <LogoutOutlined />, label: 'Wyloguj', onClick: handleLogout },
                 ],
               }}

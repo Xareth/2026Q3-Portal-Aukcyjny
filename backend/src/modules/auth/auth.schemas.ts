@@ -19,6 +19,13 @@ export const changePasswordSchema = z.object({
   newPassword: z.string().min(6, 'Nowe hasło musi mieć min. 6 znaków'),
 });
 
+export const updateProfileSchema = z.object({
+  fullName: z.string().min(2, 'Imię i nazwisko jest wymagane').optional(),
+  phone: z.string().nullable().optional(),
+  companyName: z.string().nullable().optional(),
+  nip: z.string().nullable().optional(),
+});
+
 export const forgotPasswordSchema = z.object({
   email: z.string().email('Nieprawidłowy adres e-mail'),
 });

@@ -5,7 +5,7 @@ import type { FastifyInstance, FastifyPluginAsync } from 'fastify';
 import { AuthService } from './auth.service.js';
 import {
   loginSchema, registerDealerSchema, changePasswordSchema,
-  forgotPasswordSchema, setPasswordSchema,
+  forgotPasswordSchema, setPasswordSchema, updateProfileSchema,
 } from './auth.schemas.js';
 import { verifyAuth } from '../../core/middlewares/auth.js';
 
@@ -51,6 +51,12 @@ export const authRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
   // Profil zalogowanego użytkownika
   app.get('/api/auth/me', { preHandler: [verifyAuth] }, async (request) => {
     return AuthService.me(request.authUser!.id);
+  });
+
+  // Edycja własnego profilu
+  app.patch('/api/auth/profile', { preHandler: [verifyAuth] }, async (request) => {
+    const input = updateProfileSchema.parse(request.body);
+    return AuthService.updateProfile(request.authUser!.id, input);
   });
 
   // Zmiana hasła

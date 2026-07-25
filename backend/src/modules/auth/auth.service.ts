@@ -74,6 +74,14 @@ export const AuthService = {
     return publicUser(user);
   },
 
+  /** Edycja własnego profilu (bez zmiany roli/e-maila/statusu). */
+  async updateProfile(userId: string, input: { fullName?: string; phone?: string | null; companyName?: string | null; nip?: string | null }) {
+    const user = await prisma.user.findUnique({ where: { id: userId } });
+    if (!user) throw new UnauthorizedError('Sesja wygasła.');
+    const updated = await prisma.user.update({ where: { id: userId }, data: input });
+    return publicUser(updated);
+  },
+
   async changePassword(userId: string, input: ChangePasswordInput) {
     const user = await prisma.user.findUnique({ where: { id: userId } });
     if (!user) throw new UnauthorizedError('Sesja wygasła.');
