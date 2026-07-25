@@ -18,6 +18,7 @@ import type { AuctionStatus } from '@/types';
 import Gallery from '@/components/Gallery';
 import VehicleSpecs from '@/components/VehicleSpecs';
 import EquipmentView from '@/components/EquipmentView';
+import DamagesView from '@/components/DamagesView';
 
 const { Title, Text } = Typography;
 
@@ -328,6 +329,9 @@ export default function ImporterAuctionDetail({ params }: { params: Promise<{ id
               label: 'Wyposażenie',
               children: <EquipmentView equipment={a.listing.equipment || []} />,
             },
+            ...((a.listing.damages || []).length > 0
+              ? [{ key: 'damages', label: `Szkody (${a.listing.damages.length})`, children: <DamagesView damages={a.listing.damages} /> }]
+              : []),
           ]}
         />
       </Card>

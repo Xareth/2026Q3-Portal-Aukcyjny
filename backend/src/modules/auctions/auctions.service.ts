@@ -247,6 +247,7 @@ export const AuctionsService = {
           include: {
             photos: { orderBy: [{ isMain: 'desc' }, { order: 'asc' }] },
             equipment: { include: { field: { include: { group: true } } } },
+            damages: { orderBy: { order: 'asc' }, include: { photos: { orderBy: { order: 'asc' } } } },
           },
         },
         bids: {
@@ -325,6 +326,7 @@ export const AuctionsService = {
           include: {
             photos: { orderBy: [{ isMain: 'desc' }, { order: 'asc' }] },
             equipment: { include: { field: { include: { group: true } } } },
+            damages: { orderBy: { order: 'asc' }, include: { photos: { orderBy: { order: 'asc' } } } },
           },
         },
       },

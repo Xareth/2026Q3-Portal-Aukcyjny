@@ -20,6 +20,7 @@ import { formatPLN, formatDateTime, LISTING_STATUS, AUCTION_STATUS } from '@/lib
 import ListingForm from '@/components/ListingForm';
 import EquipmentEditor, { equipmentMapToArray } from '@/components/EquipmentEditor';
 import GalleryUploader from '@/components/GalleryUploader';
+import DamagesEditor from '@/components/DamagesEditor';
 
 const { Title, Text } = Typography;
 
@@ -230,6 +231,11 @@ export default function EditListingPage({ params }: { params: Promise<{ id: stri
       key: 'photos',
       label: 'Zdjęcia',
       children: <GalleryUploader listingId={id} photos={listing.photos || []} onChange={() => mutate()} />,
+    },
+    {
+      key: 'damages',
+      label: 'Szkody',
+      children: <DamagesEditor listingId={id} />,
     },
     {
       key: 'auction',

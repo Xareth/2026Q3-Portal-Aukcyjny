@@ -14,6 +14,7 @@ import { formatPLN, AUCTION_STATUS } from '@/lib/format';
 import Gallery from '@/components/Gallery';
 import VehicleSpecs from '@/components/VehicleSpecs';
 import EquipmentView from '@/components/EquipmentView';
+import DamagesView from '@/components/DamagesView';
 import Countdown from '@/components/Countdown';
 
 const { Title, Text } = Typography;
@@ -162,6 +163,9 @@ export default function DealerAuctionDetail({ params }: { params: Promise<{ id: 
               label: 'Wyposażenie',
               children: <EquipmentView equipment={a.listing.equipment || []} />,
             },
+            ...((a.listing.damages || []).length > 0
+              ? [{ key: 'damages', label: `Szkody (${a.listing.damages.length})`, children: <DamagesView damages={a.listing.damages} /> }]
+              : []),
             ...(a.listing.opis
               ? [{ key: 'opis', label: 'Opis', children: <Descriptions column={1}><Descriptions.Item>{a.listing.opis}</Descriptions.Item></Descriptions> }]
               : []),

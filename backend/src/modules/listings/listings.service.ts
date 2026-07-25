@@ -16,6 +16,7 @@ function splitInput(input: CreateListingInput | UpdateListingInput) {
 const listingInclude = {
   photos: { orderBy: [{ isMain: 'desc' as const }, { order: 'asc' as const }] },
   equipment: { include: { field: { include: { group: true } } } },
+  damages: { orderBy: { order: 'asc' as const }, include: { photos: { orderBy: { order: 'asc' as const } } } },
   auction: true,
   createdBy: { select: { id: true, fullName: true, email: true } },
 };

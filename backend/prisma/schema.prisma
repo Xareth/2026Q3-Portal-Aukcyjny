@@ -241,10 +241,46 @@ model Listing {
   // Relacje
   photos    Photo[]
   equipment ListingEquipment[]
+  damages   ListingDamage[]
   auction   Auction?
 
   @@index([status])
   @@index([marka, model])
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SZKODY KOMUNIKACYJNE (opis + kwota + zdjęcia)
+// ─────────────────────────────────────────────────────────────────────────────
+
+model ListingDamage {
+  id        String   @id @default(uuid())
+  listingId String
+  listing   Listing  @relation(fields: [listingId], references: [id], onDelete: Cascade)
+
+  opis      String?
+  kwota     Decimal? @db.Decimal(12, 2) // szacowana kwota szkody
+  order     Int      @default(0)
+
+  photos    DamagePhoto[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([listingId, order])
+}
+
+model DamagePhoto {
+  id        String        @id @default(uuid())
+  damageId  String
+  damage    ListingDamage @relation(fields: [damageId], references: [id], onDelete: Cascade)
+
+  filename  String
+  url       String
+  mimeType  String?
+  size      Int?
+  order     Int           @default(0)
+  createdAt DateTime      @default(now())
+
+  @@index([damageId])
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

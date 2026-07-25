@@ -16,6 +16,16 @@ export function listingPhotoUrl(listingId: string, filename: string): string {
   return `/uploads/listings/${listingId}/${filename}`;
 }
 
+/** Katalog na zdjęcia szkody. */
+export function damageUploadDir(damageId: string): string {
+  return path.join(UPLOADS_DIR, 'damages', damageId);
+}
+
+/** Publiczny URL zdjęcia szkody. */
+export function damagePhotoUrl(damageId: string, filename: string): string {
+  return `/uploads/damages/${damageId}/${filename}`;
+}
+
 /** Katalog na pliki brandingu (logo, favicon). */
 export function brandingDir(): string {
   return path.join(UPLOADS_DIR, 'branding');
