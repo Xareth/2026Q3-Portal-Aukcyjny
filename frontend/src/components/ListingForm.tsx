@@ -54,7 +54,8 @@ export default function ListingForm({ initialValues, onSubmit, submitting, submi
   };
 
   const cardStyle: React.CSSProperties = { marginBottom: 16 };
-  const col = { xs: 24, sm: 12, lg: 8 };
+  // Na szerokich ekranach więcej kolumn = węższe pola (mieszczą przeciętny tekst).
+  const col = { xs: 24, sm: 12, lg: 8, xl: 6, xxl: 4 };
   const numberProps = { style: { width: '100%' } };
 
   return (

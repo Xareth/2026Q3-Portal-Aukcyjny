@@ -72,7 +72,7 @@ export default function MakeModelFields() {
     }
   };
 
-  const col = { xs: 24, sm: 12, lg: 8 };
+  const col = { xs: 24, sm: 12, lg: 8, xl: 6, xxl: 4 };
 
   return (
     <>
