@@ -7,11 +7,11 @@
 import React from 'react';
 import { Form, Input, InputNumber, Select, Switch, Button, Card, Row, Col } from 'antd';
 import dayjs from 'dayjs';
-import { DatePicker } from 'antd';
 import {
   FUEL_OPTIONS, GEARBOX_OPTIONS, DRIVE_OPTIONS, WHEELS_SEASON_OPTIONS,
 } from '@/lib/format';
 import MakeModelFields from '@/components/MakeModelFields';
+import YearFirstDatePicker from '@/components/YearFirstDatePicker';
 
 const { TextArea } = Input;
 
@@ -23,7 +23,7 @@ interface ListingFormProps {
 }
 
 // Pola typu data — konwersja string→dayjs przy wczytaniu i dayjs→ISO przy zapisie.
-const DATE_FIELDS = ['dataRejestracji', 'data1stRejestracji'];
+const DATE_FIELDS = ['data1stRejestracji'];
 
 function toFormValues(initial: any): any {
   if (!initial) return {};
@@ -95,13 +95,8 @@ export default function ListingForm({ initialValues, onSubmit, submitting, submi
             </Form.Item>
           </Col>
           <Col {...col}>
-            <Form.Item name="data1stRejestracji" label="Data 1. rejestracji">
-              <DatePicker style={{ width: '100%' }} format="YYYY-MM-DD" />
-            </Form.Item>
-          </Col>
-          <Col {...col}>
-            <Form.Item name="dataRejestracji" label="Data rejestracji">
-              <DatePicker style={{ width: '100%' }} format="YYYY-MM-DD" />
+            <Form.Item name="data1stRejestracji" label="Data pierwszej rejestracji">
+              <YearFirstDatePicker style={{ width: '100%' }} format="YYYY-MM-DD" placeholder="Wybierz rok → miesiąc → dzień" />
             </Form.Item>
           </Col>
           <Col {...col}>
