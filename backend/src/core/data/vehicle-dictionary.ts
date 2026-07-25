@@ -7,6 +7,7 @@ export const MAKES: Record<string, string[]> = {
   Audi: ['A1', 'A3', 'A4', 'A5', 'A6', 'A7', 'A8', 'Q2', 'Q3', 'Q4 e-tron', 'Q5', 'Q7', 'Q8', 'TT', 'e-tron', 'RS3', 'RS6'],
   BAIC: ['BJ40', 'BJ30', 'X55', 'X7'],
   BMW: ['Seria 1', 'Seria 2', 'Seria 3', 'Seria 4', 'Seria 5', 'Seria 6', 'Seria 7', 'Seria 8', 'X1', 'X2', 'X3', 'X4', 'X5', 'X6', 'X7', 'i3', 'i4', 'iX', 'iX3', 'Z4', 'M3', 'M5'],
+  Changan: ['CS35 PLUS', 'CS55 PLUS', 'CS75 PLUS', 'UNI-T', 'UNI-K', 'UNI-V', 'Hunter', 'Eado', 'Alsvin'],
   Citroën: ['C1', 'C3', 'C3 Aircross', 'C4', 'C4 Cactus', 'C5', 'C5 Aircross', 'Berlingo', 'Jumpy', 'Jumper', 'ë-C4'],
   Cupra: ['Formentor', 'Leon', 'Born', 'Ateca', 'Tavascan'],
   Dacia: ['Sandero', 'Duster', 'Logan', 'Jogger', 'Spring', 'Dokker', 'Lodgy'],
