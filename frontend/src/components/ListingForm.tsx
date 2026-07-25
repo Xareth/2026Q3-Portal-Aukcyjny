@@ -122,7 +122,12 @@ export default function ListingForm({ initialValues, onSubmit, submitting, submi
           </Col>
           <Col {...col}>
             <Form.Item name="data1stRejestracji" label="Data pierwszej rejestracji">
-              <YearFirstDatePicker style={{ width: '100%' }} format="YYYY-MM-DD" placeholder="Wybierz rok → miesiąc → dzień" />
+              <YearFirstDatePicker
+                style={{ width: '100%' }}
+                format="YYYY-MM-DD"
+                placeholder="Wybierz rok → miesiąc → dzień"
+                disabledDate={(current) => !!current && current.isAfter(dayjs(), 'day')}
+              />
             </Form.Item>
           </Col>
           <Col {...col}>
