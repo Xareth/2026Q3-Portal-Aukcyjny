@@ -11,6 +11,7 @@ export const FUEL_SEED: { name: string; showsBattery: boolean }[] = [
   { name: 'CNG', showsBattery: false },
   { name: 'Hybryda', showsBattery: true },
   { name: 'Hybryda plug-in (PHEV)', showsBattery: true },
+  { name: 'EREV', showsBattery: true },
   { name: 'Elektryczny', showsBattery: true },
   { name: 'Wodór', showsBattery: true },
   { name: 'Etanol (E85)', showsBattery: false },
