@@ -36,6 +36,54 @@ export const VehiclesService = {
     });
   },
 
+  /** Zmiana nazwy marki. Jeśli nazwa już istnieje → scalenie (modele przenoszone do docelowej). */
+  async renameMake(id: string, name: string) {
+    const trimmed = name.trim();
+    const current = await prisma.carMake.findUnique({ where: { id }, include: { models: true } });
+    if (!current) throw new Error('Nie znaleziono marki.');
+
+    const target = await prisma.carMake.findFirst({ where: { name: trimmed, NOT: { id } } });
+    if (target) {
+      // Scalenie: przenieś modele do docelowej marki (bez duplikatów), usuń źródłową
+      for (const m of current.models) {
+        await prisma.carModel.upsert({
+          where: { makeId_name: { makeId: target.id, name: m.name } },
+          update: {},
+          create: { makeId: target.id, name: m.name },
+        });
+      }
+      await prisma.carMake.delete({ where: { id } });
+      const merged = await prisma.carMake.findUnique({ where: { id: target.id }, include: { models: { orderBy: { name: 'asc' } } } });
+      return { merged: true, make: merged };
+    }
+
+    const updated = await prisma.carMake.update({
+      where: { id },
+      data: { name: trimmed },
+      include: { models: { orderBy: { name: 'asc' } } },
+    });
+    return { merged: false, make: updated };
+  },
+
+  /** Zmiana nazwy modelu. Jeśli nazwa już istnieje w tej marce → scalenie (usunięcie duplikatu). */
+  async renameModel(id: string, name: string) {
+    const trimmed = name.trim();
+    const model = await prisma.carModel.findUnique({ where: { id } });
+    if (!model) throw new Error('Nie znaleziono modelu.');
+
+    const target = await prisma.carModel.findFirst({
+      where: { makeId: model.makeId, name: trimmed, NOT: { id } },
+    });
+    if (target) {
+      // Scalenie: model nie ma rekordów zależnych — usuwamy duplikat, zostaje docelowy
+      await prisma.carModel.delete({ where: { id } });
+      return { merged: true, model: target };
+    }
+
+    const updated = await prisma.carModel.update({ where: { id }, data: { name: trimmed } });
+    return { merged: false, model: updated };
+  },
+
   async deleteMake(id: string) {
     await prisma.carMake.delete({ where: { id } });
     return { ok: true };

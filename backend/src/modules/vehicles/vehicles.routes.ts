@@ -21,6 +21,18 @@ export const vehiclesRoutes: FastifyPluginAsync = async (app: FastifyInstance) =
     return reply.status(201).send(await VehiclesService.createModel(makeId, name));
   });
 
+  app.patch('/api/car-makes/:id', { preHandler: [verifyAuth, requireImporter] }, async (request) => {
+    const { id } = request.params as { id: string };
+    const { name } = z.object({ name: z.string().min(1) }).parse(request.body);
+    return VehiclesService.renameMake(id, name);
+  });
+
+  app.patch('/api/car-models/:id', { preHandler: [verifyAuth, requireImporter] }, async (request) => {
+    const { id } = request.params as { id: string };
+    const { name } = z.object({ name: z.string().min(1) }).parse(request.body);
+    return VehiclesService.renameModel(id, name);
+  });
+
   app.delete('/api/car-makes/:id', { preHandler: [verifyAuth, requireImporter] }, async (request) => {
     const { id } = request.params as { id: string };
     return VehiclesService.deleteMake(id);

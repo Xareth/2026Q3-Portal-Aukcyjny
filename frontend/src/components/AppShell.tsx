@@ -28,16 +28,34 @@ function menuForRole(role: Role) {
       { key: '/dealer/moje-oferty', icon: <DollarOutlined />, label: 'Moje oferty' },
     ];
   }
-  const items = [
+  const items: any[] = [
     { key: '/importer/aukcje', icon: <TrophyOutlined />, label: 'Aukcje' },
     { key: '/importer/ogloszenia', icon: <CarOutlined />, label: 'Ogłoszenia' },
-    { key: '/importer/slownik', icon: <AppstoreOutlined />, label: 'Słownik wyposażenia' },
+    {
+      key: 'slowniki',
+      icon: <AppstoreOutlined />,
+      label: 'Słowniki',
+      children: [
+        { key: '/importer/slownik', label: 'Wyposażenie' },
+        { key: '/importer/slownik-pojazdow', label: 'Marki i modele' },
+      ],
+    },
   ];
   if (role === 'ADMIN') {
     items.push({ key: '/importer/uzytkownicy', icon: <TeamOutlined />, label: 'Użytkownicy' });
     items.push({ key: '/importer/ustawienia', icon: <SettingOutlined />, label: 'Ustawienia' });
   }
   return items;
+}
+
+/** Zbiera klucze-liście (ścieżki) z menu, także z pozycji zagnieżdżonych. */
+function leafKeys(items: any[]): string[] {
+  const out: string[] = [];
+  for (const i of items) {
+    if (i.children) out.push(...leafKeys(i.children));
+    else if (typeof i.key === 'string' && i.key.startsWith('/')) out.push(i.key);
+  }
+  return out;
 }
 
 export default function AppShell({ children }: { children: React.ReactNode }) {
@@ -54,9 +72,9 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   if (!user) return null;
   const items = menuForRole(user.role);
 
-  // Dopasuj zaznaczenie do najdłuższego pasującego prefiksu
+  // Dopasuj zaznaczenie do najdłuższego pasującego prefiksu (uwzględnia pozycje zagnieżdżone)
   const selected =
-    items.map((i) => i.key).filter((k) => pathname.startsWith(k)).sort((a, b) => b.length - a.length)[0] || pathname;
+    leafKeys(items).filter((k) => pathname.startsWith(k)).sort((a, b) => b.length - a.length)[0] || pathname;
 
   const handleLogout = () => {
     logout();
@@ -100,8 +118,10 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           theme="dark"
           mode="inline"
           selectedKeys={[selected]}
+          defaultOpenKeys={['slowniki']}
           items={items}
           onClick={({ key }) => {
+            if (!key.startsWith('/')) return;
             router.push(key);
             if (isMobile) setCollapsed(true);
           }}
