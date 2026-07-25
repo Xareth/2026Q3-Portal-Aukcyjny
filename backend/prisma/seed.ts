@@ -6,7 +6,7 @@
 import 'dotenv/config';
 import { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcryptjs';
-import { EQUIPMENT_DICTIONARY, TYPE_MAP } from './equipment-dictionary.js';
+import { EQUIPMENT_DICTIONARY, TYPE_MAP } from '../src/core/data/equipment-dictionary.js';
 
 const prisma = new PrismaClient();
 

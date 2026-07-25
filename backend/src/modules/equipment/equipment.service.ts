@@ -2,7 +2,9 @@
  * Opis: Słownik wyposażenia — grupy (SHOW_*) i pola (cechy). Definiowalny przez importera.
  */
 import { prisma } from '../../core/database/client.js';
+import { logger } from '../../core/logger/pino.js';
 import { NotFoundError } from '../../core/exceptions/ApiError.js';
+import { EQUIPMENT_DICTIONARY, TYPE_MAP } from '../../core/data/equipment-dictionary.js';
 import type {
   CreateGroupInput,
   UpdateGroupInput,
@@ -11,6 +13,33 @@ import type {
 } from './equipment.schemas.js';
 
 export const EquipmentService = {
+  /** Wypełnia słownik wyposażenia startowo, jeśli jest pusty (idempotentne). */
+  async ensureSeed() {
+    const count = await prisma.equipmentGroup.count();
+    if (count > 0) return;
+    logger.info('Seed słownika wyposażenia...');
+    for (let g = 0; g < EQUIPMENT_DICTIONARY.length; g++) {
+      const group = EQUIPMENT_DICTIONARY[g];
+      const saved = await prisma.equipmentGroup.create({
+        data: { code: group.code, name: group.name, order: g },
+      });
+      await prisma.equipmentField.createMany({
+        data: group.fields.map(([code, name, type, options], f) => ({
+          code,
+          name,
+          type: TYPE_MAP[type] as any,
+          options: options ?? [],
+          order: f,
+          groupId: saved.id,
+        })),
+        skipDuplicates: true,
+      });
+    }
+    const groups = await prisma.equipmentGroup.count();
+    const fields = await prisma.equipmentField.count();
+    logger.info(`Słownik wyposażenia: ${groups} grup, ${fields} pól`);
+  },
+
   /** Pełny słownik: grupy z polami, posortowane. */
   async dictionary(includeInactive = false) {
     const groups = await prisma.equipmentGroup.findMany({

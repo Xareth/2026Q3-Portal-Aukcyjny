@@ -1,10 +1,7 @@
 /**
  * Opis: Definicja słownika wyposażenia (grupy SHOW_* i pola) na podstawie arkusza importera.
- * Typy pól:
- *  B  = BOOLEAN (Jest/Brak)
- *  E  = ENUM (pojedynczy wybór)
- *  M  = MULTI (wielokrotny wybór)
- *  T  = TEXT (dowolny tekst)
+ * Używana do bootstrapu bazy, gdy słownik wyposażenia jest pusty.
+ * Typy pól: B = BOOLEAN, E = ENUM, M = MULTI, T = TEXT.
  */
 type FieldDef = [code: string, name: string, type: 'B' | 'E' | 'M' | 'T', options?: string[]];
 type GroupDef = { code: string; name: string; fields: FieldDef[] };
