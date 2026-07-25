@@ -11,6 +11,7 @@ import { DatePicker } from 'antd';
 import {
   FUEL_OPTIONS, GEARBOX_OPTIONS, DRIVE_OPTIONS, WHEELS_SEASON_OPTIONS,
 } from '@/lib/format';
+import MakeModelFields from '@/components/MakeModelFields';
 
 const { TextArea } = Input;
 
@@ -71,16 +72,7 @@ export default function ListingForm({ initialValues, onSubmit, submitting, submi
               <Input placeholder="WVWZZZ..." />
             </Form.Item>
           </Col>
-          <Col {...col}>
-            <Form.Item name="marka" label="Marka" rules={[{ required: true, message: 'Marka jest wymagana' }]}>
-              <Input placeholder="np. Volkswagen" />
-            </Form.Item>
-          </Col>
-          <Col {...col}>
-            <Form.Item name="model" label="Model" rules={[{ required: true, message: 'Model jest wymagany' }]}>
-              <Input placeholder="np. Passat" />
-            </Form.Item>
-          </Col>
+          <MakeModelFields />
           <Col {...col}>
             <Form.Item name="wersja" label="Wersja">
               <Input />

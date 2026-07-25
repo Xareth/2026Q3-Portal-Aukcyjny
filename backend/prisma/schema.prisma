@@ -99,6 +99,32 @@ model PasswordToken {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
+// SŁOWNIK MAREK I MODELI (model zależny od marki)
+// ─────────────────────────────────────────────────────────────────────────────
+
+model CarMake {
+  id        String     @id @default(uuid())
+  name      String     @unique
+  order     Int        @default(0)
+  models    CarModel[]
+  createdAt DateTime   @default(now())
+
+  @@index([order])
+}
+
+model CarModel {
+  id        String   @id @default(uuid())
+  makeId    String
+  make      CarMake  @relation(fields: [makeId], references: [id], onDelete: Cascade)
+  name      String
+  order     Int      @default(0)
+  createdAt DateTime @default(now())
+
+  @@unique([makeId, name])
+  @@index([makeId, order])
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
 // OGŁOSZENIE / POJAZD
 // ─────────────────────────────────────────────────────────────────────────────
 
