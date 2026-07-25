@@ -38,6 +38,7 @@ function menuForRole(role: Role) {
       children: [
         { key: '/importer/slownik', label: 'Wyposażenie' },
         { key: '/importer/slownik-pojazdow', label: 'Marki i modele' },
+        { key: '/importer/slowniki-proste', label: 'Cechy pojazdu' },
       ],
     },
   ];

@@ -99,6 +99,33 @@ model PasswordToken {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
+// SŁOWNIKI PROSTE (rodzaje paliwa, segmenty, kolory zewnętrzne)
+// ─────────────────────────────────────────────────────────────────────────────
+
+// Uniwersalny słownik pozycji jednej listy. kind rozróżnia rodzaj:
+//  FUEL          — rodzaje paliwa (showsBattery = pokazuj pola baterii w formularzu)
+//  SEGMENT       — segmenty pojazdu
+//  COLOR         — kolory zewnętrzne (colorHex do podglądu)
+//  VAT           — stawki VAT (numValue = stawka w %)
+//  PURCHASE_TYPE — rodzaje zakupu (appliesVat = rozlicza pełny VAT netto/brutto)
+model SimpleDictItem {
+  id           String   @id @default(uuid())
+  kind         String // FUEL | SEGMENT | COLOR | VAT | PURCHASE_TYPE
+  name         String
+  order        Int      @default(0)
+  showsBattery Boolean  @default(false) // FUEL — czy pokazywać pola baterii
+  appliesVat   Boolean  @default(false) // PURCHASE_TYPE — czy rozlicza pełny VAT
+  numValue     Float? // VAT — stawka w %
+  colorHex     String? // COLOR — podgląd koloru
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@unique([kind, name])
+  @@index([kind, order])
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
 // SŁOWNIK MAREK I MODELI (model zależny od marki)
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -127,18 +154,6 @@ model CarModel {
 // ─────────────────────────────────────────────────────────────────────────────
 // OGŁOSZENIE / POJAZD
 // ─────────────────────────────────────────────────────────────────────────────
-
-enum FuelType {
-  BENZYNA
-  DIESEL
-  HYBRYDA
-  HYBRYDA_PLUG_IN
-  ELEKTRYCZNY
-  LPG
-  CNG
-  WODOR
-  INNE
-}
 
 enum GearboxType {
   MANUALNA
@@ -188,7 +203,7 @@ model Listing {
   silnikPojemnosc Int? // cm3
   silnikNazwa     String?
   moc             Int? // KM
-  rodzajPaliwa    FuelType?
+  rodzajPaliwa    String? // wartość ze słownika rodzajów paliwa (SimpleDictItem kind=FUEL)
   skrzyniaRodzaj  GearboxType?
   skrzyniaNazwa   String?
   naped           DriveType?
@@ -203,8 +218,10 @@ model Listing {
   liczbaMiejsc    Int?
   liczbaDrzwi     Int?
 
-  // ── Elektryk
-  stanBaterii Int? // SOH baterii w % (dla EV)
+  // ── Elektryk / bateria
+  stanBaterii      Int? // SOH baterii w % (dla EV/hybryd)
+  pojemnoscBaterii Float? // pojemność baterii w kWh
+  rodzajBaterii    String? // np. Li-Ion, LFP, NMC
 
   // ── Zakup / VAT / cena wywoławcza importera
   rodzajZakupu String? // FV 23%, VAT-marża, faktura VAT...

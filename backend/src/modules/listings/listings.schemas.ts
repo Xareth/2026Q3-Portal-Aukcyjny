@@ -1,8 +1,5 @@
 import { z } from 'zod';
 
-export const fuelEnum = z.enum([
-  'BENZYNA', 'DIESEL', 'HYBRYDA', 'HYBRYDA_PLUG_IN', 'ELEKTRYCZNY', 'LPG', 'CNG', 'WODOR', 'INNE',
-]);
 export const gearboxEnum = z.enum(['MANUALNA', 'AUTOMATYCZNA', 'POLAUTOMATYCZNA', 'BEZSTOPNIOWA_CVT']);
 export const driveEnum = z.enum(['PRZEDNI', 'TYLNY', 'NA_CZTERY_KOLA']);
 export const wheelsSeasonEnum = z.enum(['LATO', 'ZIMA', 'WIELOSEZONOWE']);
@@ -42,7 +39,7 @@ export const createListingSchema = z.object({
   silnikPojemnosc: optInt,
   silnikNazwa: optStr,
   moc: optInt,
-  rodzajPaliwa: fuelEnum.nullish(),
+  rodzajPaliwa: optStr, // wartość ze słownika FUEL
   skrzyniaRodzaj: gearboxEnum.nullish(),
   skrzyniaNazwa: optStr,
   naped: driveEnum.nullish(),
@@ -57,8 +54,10 @@ export const createListingSchema = z.object({
   liczbaMiejsc: optInt,
   liczbaDrzwi: optInt,
 
-  // Elektryk
+  // Elektryk / bateria
   stanBaterii: optInt,
+  pojemnoscBaterii: optDec,
+  rodzajBaterii: optStr,
 
   // Zakup / VAT / cena
   rodzajZakupu: optStr,

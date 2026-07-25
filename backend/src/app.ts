@@ -22,6 +22,7 @@ import { ApiError } from './core/exceptions/ApiError.js';
 import { registerModules } from './core/utils/moduleLoader.js';
 import { reloadEmailConfig } from './core/email/mailer.js';
 import { VehiclesService } from './modules/vehicles/vehicles.service.js';
+import { DictionariesService } from './modules/dictionaries/dictionaries.service.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -126,6 +127,7 @@ const start = async () => {
   try {
     await ensureBootstrapAdmin();
     await VehiclesService.ensureSeed();
+    await DictionariesService.ensureSeed();
     await reloadEmailConfig();
     const port = process.env.FASTIFY_PORT ? parseInt(process.env.FASTIFY_PORT) : 4900;
     await app.listen({ port, host: '0.0.0.0' });

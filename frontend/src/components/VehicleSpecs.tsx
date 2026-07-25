@@ -34,6 +34,8 @@ export default function VehicleSpecs({ listing }: { listing: any }) {
     { label: 'Liczba miejsc', children: l.liczbaMiejsc || '—' },
     { label: 'Liczba drzwi', children: l.liczbaDrzwi || '—' },
     { label: 'Stan baterii', children: l.stanBaterii ? `${l.stanBaterii}%` : '—' },
+    { label: 'Pojemność baterii', children: l.pojemnoscBaterii ? `${l.pojemnoscBaterii} kWh` : '—' },
+    { label: 'Rodzaj baterii', children: l.rodzajBaterii || '—' },
     { label: 'Rodzaj zakupu', children: l.rodzajZakupu || '—' },
     { label: 'Cena netto', children: formatPLN(money(l.cenaNetto)) },
     { label: 'Cena brutto', children: formatPLN(money(l.cenaBrutto)) },
