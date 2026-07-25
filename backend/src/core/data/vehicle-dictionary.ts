@@ -5,6 +5,7 @@
 export const MAKES: Record<string, string[]> = {
   'Alfa Romeo': ['Giulia', 'Giulietta', 'Stelvio', 'Tonale', 'MiTo', '159'],
   Audi: ['A1', 'A3', 'A4', 'A5', 'A6', 'A7', 'A8', 'Q2', 'Q3', 'Q4 e-tron', 'Q5', 'Q7', 'Q8', 'TT', 'e-tron', 'RS3', 'RS6'],
+  BAIC: ['BJ40', 'BJ30', 'X55', 'X7'],
   BMW: ['Seria 1', 'Seria 2', 'Seria 3', 'Seria 4', 'Seria 5', 'Seria 6', 'Seria 7', 'Seria 8', 'X1', 'X2', 'X3', 'X4', 'X5', 'X6', 'X7', 'i3', 'i4', 'iX', 'iX3', 'Z4', 'M3', 'M5'],
   Citroën: ['C1', 'C3', 'C3 Aircross', 'C4', 'C4 Cactus', 'C5', 'C5 Aircross', 'Berlingo', 'Jumpy', 'Jumper', 'ë-C4'],
   Cupra: ['Formentor', 'Leon', 'Born', 'Ateca', 'Tavascan'],
@@ -33,4 +34,10 @@ export const MAKES: Record<string, string[]> = {
   Toyota: ['Aygo', 'Yaris', 'Yaris Cross', 'Corolla', 'C-HR', 'RAV4', 'Camry', 'Avensis', 'Auris', 'Highlander', 'bZ4X', 'Proace', 'Land Cruiser', 'Hilux'],
   Volkswagen: ['up!', 'Polo', 'Golf', 'Passat', 'Arteon', 'T-Cross', 'T-Roc', 'Taigo', 'Tiguan', 'Touareg', 'Touran', 'Sharan', 'ID.3', 'ID.4', 'ID.5', 'ID.7', 'ID. Buzz', 'Caddy', 'Transporter', 'Golf Sportsvan'],
   Volvo: ['V40', 'V60', 'V90', 'S60', 'S90', 'XC40', 'XC60', 'XC90', 'C40', 'EX30', 'EX90'],
+  // Marki importowane/dealerskie grupy Cz. (AAC / PTH) — poza już wymienionymi wyżej
+  DFSK: ['Glory 500', 'Glory 580', 'Glory 600', 'EC35'],
+  Forthing: ['T5 EVO'],
+  KGM: ['Torres', 'Tivoli', 'Korando', 'Rexton', 'Musso', 'Actyon'],
+  Skywell: ['ET5'],
+  SsangYong: ['Tivoli', 'Korando', 'Rexton', 'Musso', 'Rodius', 'Actyon', 'Kyron'],
 };
