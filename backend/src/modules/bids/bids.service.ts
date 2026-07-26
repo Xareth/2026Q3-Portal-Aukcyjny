@@ -6,6 +6,8 @@ import { NotFoundError, BadRequestError, ForbiddenError } from '../../core/excep
 import { effectiveStatus } from '../auctions/auctions.service.js';
 import { sendMailAsync, isEmailConfigured } from '../../core/email/mailer.js';
 import { outbidEmail } from '../../core/email/templates.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
+import { EventsService } from '../notifications/events.service.js';
 
 function num(d: any): number | null {
   if (d === null || d === undefined) return null;
@@ -72,6 +74,56 @@ export const BidsService = {
         await prisma.auction.update({ where: { id: auctionId }, data: { endAt } });
         extended = true;
       }
+    }
+
+    // Historia aukcji + powiadomienia w aplikacji (nie mogą wywrócić złożenia oferty)
+    try {
+      const listing = await prisma.listing.findUnique({
+        where: { id: auction.listingId },
+        select: { marka: true, model: true, wersja: true },
+      });
+      const vehicle = [listing?.marka, listing?.model, listing?.wersja].filter(Boolean).join(' ') || 'pojazd';
+      const dealerLabel = dealer.companyName || dealer.fullName;
+      const kwota = amount.toLocaleString('pl-PL');
+
+      // Dziennik zdarzeń (historia u importera)
+      await EventsService.log(auctionId, {
+        type: 'BID',
+        message: `${dealerLabel} złożył ofertę ${kwota} zł`,
+        amount,
+        actorId: dealerId,
+        actorName: dealerLabel,
+      });
+      if (extended) {
+        await EventsService.log(auctionId, {
+          type: 'EXTENDED',
+          message: `Aukcja przedłużona (anti-sniping) — nowy koniec ${endAt?.toLocaleString('pl-PL')}`,
+        });
+      }
+
+      // Powiadom pracowników importera o podbiciu ceny
+      const staff = await NotificationsService.importerStaffIds();
+      await NotificationsService.notifyMany(staff, {
+        type: 'BID_PLACED',
+        title: 'Nowa oferta',
+        body: `${dealerLabel} podbił „${vehicle}" do ${kwota} zł`,
+        auctionId,
+      });
+
+      // Powiadom pozostałych dealerów uczestniczących w aukcji (zostali przebici)
+      const others = await prisma.bid.findMany({
+        where: { auctionId, dealerId: { not: dealerId } },
+        distinct: ['dealerId'],
+        select: { dealerId: true },
+      });
+      await NotificationsService.notifyMany(others.map((o) => o.dealerId), {
+        type: 'OUTBID',
+        title: 'Przebito Twoją ofertę',
+        body: `W aukcji „${vehicle}" pojawiła się wyższa oferta: ${kwota} zł`,
+        auctionId,
+      });
+    } catch {
+      // powiadomienia/historia są pomocnicze — ignorujemy błędy
     }
 
     return {

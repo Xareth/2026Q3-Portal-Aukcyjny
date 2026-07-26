@@ -67,7 +67,7 @@ export default function LoginPage() {
         </Form>
         <div style={{ textAlign: 'center' }}>
           <Text type="secondary">
-            Jesteś dealerem? <Link href="/rejestracja">Załóż konto</Link>
+            Jesteś dealerem? <Link href="/rejestracja">Zawnioskuj o dostęp</Link>
           </Text>
           <div style={{ marginTop: 4 }}>
             <Link href="/przypomnienie" style={{ fontSize: 13 }}>Nie pamiętasz hasła?</Link>

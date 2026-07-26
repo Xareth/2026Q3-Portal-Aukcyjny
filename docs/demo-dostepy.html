@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<title>Portal Aukcyjny — dostępy DEMO</title>
+<style>
+  body { font-family: -apple-system, "Segoe UI", Roboto, Arial, sans-serif; color:#1c1c1e; margin: 22mm 18mm; font-size: 13px; }
+  @page { size: A4; margin: 0; }
+  h1 { color:#0a1020; margin:0 0 2px; font-size: 26px; }
+  .sub { color:#6b7280; margin-bottom: 18px; }
+  .env { display:inline-block; background:#e6f0ff; color:#0a5bd0; padding:3px 10px; border-radius:6px; font-weight:600; font-size:12px; }
+  table { width:100%; border-collapse:collapse; margin: 14px 0; }
+  th, td { border:1px solid #e5e7eb; padding:7px 10px; text-align:left; }
+  th { background:#eff5ff; font-size:12px; }
+  td { font-size:12px; }
+  .role { font-weight:700; }
+  code { background:#eef2f7; padding:1px 6px; border-radius:4px; }
+  .box { background:#f4f7fc; border:1px solid #d9e6fb; border-radius:8px; padding:12px 14px; margin: 8px 0 16px; }
+  .warn { background:#fff7ed; border:1px solid #fed7aa; border-radius:8px; padding:10px 14px; margin:14px 0; font-size:12px; }
+</style>
+</head>
+<body>
+  <h1>Portal Aukcyjny — dostępy DEMO</h1>
+  <div class="sub">Konta testowe wersji produkcyjnej <span class="env">aukcje.motortest.pl</span></div>
+
+  <div class="box">
+    <b>Hasło do wszystkich kont demo:</b> <code>Demo1234!</code><br>
+    Adres: <b>https://aukcje.motortest.pl</b>
+  </div>
+
+  <h3>Konto administratora (demo)</h3>
+  <table>
+    <tr><th style="width:60px">Rola</th><th>Login (e-mail)</th><th>Osoba</th></tr>
+    <tr><td class="role">Administrator</td><td>admin@demo.aukcje.pl</td><td>Administrator DEMO</td></tr>
+  </table>
+  <p style="font-size:11px;color:#6b7280;margin-top:-6px">
+    Pełny dostęp: użytkownicy, wnioski o rejestrację, import z Excela oraz ustawienia
+    (branding, SMTP / Wzór API–SES, regulamin, klucze API).
+  </p>
+
+  <h3>Konta importera (obsługa portalu)</h3>
+  <table>
+    <tr><th style="width:60px">Rola</th><th>Login (e-mail)</th><th>Osoba</th></tr>
+    <tr><td class="role">Importer</td><td>biuro@demo.aukcje.pl</td><td>Anna Kowalczyk</td></tr>
+    <tr><td class="role">Importer</td><td>sprzedaz@demo.aukcje.pl</td><td>Marek Wiśniewski</td></tr>
+  </table>
+
+  <h3>Konta dealerów (licytujący)</h3>
+  <table>
+    <tr><th style="width:60px">Rola</th><th>Login (e-mail)</th><th>Osoba</th><th>Firma</th></tr>
+    <tr><td class="role">Dealer</td><td>dealer1@demo.aukcje.pl</td><td>Jan Nowak</td><td>Auto-Nowak Sp. z o.o.</td></tr>
+    <tr><td class="role">Dealer</td><td>dealer2@demo.aukcje.pl</td><td>Piotr Wiśniewski</td><td>MotoŚląsk</td></tr>
+    <tr><td class="role">Dealer</td><td>dealer3@demo.aukcje.pl</td><td>Anna Lewandowska</td><td>CarHub Warszawa</td></tr>
+    <tr><td class="role">Dealer</td><td>dealer4@demo.aukcje.pl</td><td>Tomasz Zieliński</td><td>Premium Auto Gdańsk</td></tr>
+    <tr><td class="role">Dealer</td><td>dealer5@demo.aukcje.pl</td><td>Katarzyna Wójcik</td><td>AutoKraków</td></tr>
+    <tr><td class="role">Dealer</td><td>dealer6@demo.aukcje.pl</td><td>Michał Kaczmarek</td><td>AutoCentrum Poznań</td></tr>
+  </table>
+
+  <div class="warn">
+    <b>Uwaga:</b> to konta demonstracyjne na danych testowych. Nie zawierają realnych danych.
+    Konto administratora właściciela portalu nie jest tu wymienione. Hasła demo warto zmienić przed pokazem publicznym.
+  </div>
+</body>
+</html>

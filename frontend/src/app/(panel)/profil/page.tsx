@@ -5,6 +5,7 @@ import { Card, Form, Input, Button, Typography, App, Row, Col, Tag, Divider } fr
 import { UserOutlined, LockOutlined, SaveOutlined } from '@ant-design/icons';
 import api, { apiError } from '@/lib/api';
 import { useAuthStore } from '@/stores/authStore';
+import PushSettings from '@/components/settings/PushSettings';
 
 const { Title, Text } = Typography;
 
@@ -137,6 +138,12 @@ export default function ProfilePage() {
               </Button>
             </Form>
           </Card>
+        </Col>
+      </Row>
+
+      <Row gutter={[20, 20]} style={{ marginTop: 20 }}>
+        <Col xs={24} lg={13}>
+          <PushSettings />
         </Col>
       </Row>
     </div>

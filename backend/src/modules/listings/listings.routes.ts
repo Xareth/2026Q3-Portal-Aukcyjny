@@ -18,6 +18,12 @@ export const listingsRoutes: FastifyPluginAsync = async (app: FastifyInstance) =
     return ListingsService.list({ status, search });
   });
 
+  // Lejek: ogłoszenia + aukcje jako jeden proces (jeden wiersz = jedno ogłoszenie z etapem).
+  app.get('/api/pipeline', { preHandler: [verifyAuth, requireImporter] }, async (request) => {
+    const { search } = request.query as { search?: string };
+    return ListingsService.pipeline({ search });
+  });
+
   app.get('/api/listings/:id', { preHandler: [verifyAuth, requireImporter] }, async (request) => {
     const { id } = request.params as { id: string };
     return ListingsService.get(id);
@@ -32,13 +38,13 @@ export const listingsRoutes: FastifyPluginAsync = async (app: FastifyInstance) =
   app.patch('/api/listings/:id', { preHandler: [verifyAuth, requireImporter] }, async (request) => {
     const { id } = request.params as { id: string };
     const input = updateListingSchema.parse(request.body);
-    return ListingsService.update(id, input);
+    return ListingsService.update(id, input, { id: request.authUser!.id, name: request.authUser!.fullName });
   });
 
   app.put('/api/listings/:id/equipment', { preHandler: [verifyAuth, requireImporter] }, async (request) => {
     const { id } = request.params as { id: string };
     const { equipment } = setEquipmentSchema.parse(request.body);
-    return ListingsService.setEquipment(id, equipment);
+    return ListingsService.setEquipment(id, equipment, { id: request.authUser!.id, name: request.authUser!.fullName });
   });
 
   app.patch('/api/listings/:id/status', { preHandler: [verifyAuth, requireImporter] }, async (request) => {

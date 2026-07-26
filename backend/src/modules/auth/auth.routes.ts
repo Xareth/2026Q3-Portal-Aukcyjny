@@ -20,13 +20,8 @@ export const authRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
     return reply.send({ token, user });
   });
 
-  // Samodzielna rejestracja dealera
-  app.post('/api/auth/register', async (request, reply) => {
-    const input = registerDealerSchema.parse(request.body);
-    const user = await AuthService.registerDealer(input);
-    const token = app.jwt.sign({ id: user.id, email: user.email, role: user.role, fullName: user.fullName } as any);
-    return reply.status(201).send({ token, user });
-  });
+  // (Samodzielna rejestracja odbywa się teraz przez wniosek — moduł „registration",
+  //  POST /api/registration-requests — wymaga akceptacji administratora.)
 
   // Prośba o reset hasła (publiczne, z limitem)
   app.post('/api/auth/forgot-password', {

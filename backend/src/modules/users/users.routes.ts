@@ -4,12 +4,31 @@
 import type { FastifyInstance, FastifyPluginAsync } from 'fastify';
 import { UsersService } from './users.service.js';
 import { createUserSchema, updateUserSchema, resetPasswordSchema } from './users.schemas.js';
+import { buildUsersTemplate, importUsersFromBuffer } from './users.excel.js';
 import { verifyAuth, requireImporter, requireAdmin } from '../../core/middlewares/auth.js';
+import { BadRequestError } from '../../core/exceptions/ApiError.js';
 
 export const usersRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
   app.get('/api/users', { preHandler: [verifyAuth, requireImporter] }, async (request) => {
     const { role } = request.query as { role?: string };
     return UsersService.list(role);
+  });
+
+  // Pobierz szablon Excel do wypełnienia (admin)
+  app.get('/api/users/template.xlsx', { preHandler: [verifyAuth, requireAdmin] }, async (request, reply) => {
+    const buf = await buildUsersTemplate();
+    reply.header('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    reply.header('Content-Disposition', 'attachment; filename="uzytkownicy-szablon.xlsx"');
+    return reply.send(buf);
+  });
+
+  // Import użytkowników z wgranego pliku Excel (admin, multipart)
+  app.post('/api/users/import', { preHandler: [verifyAuth, requireAdmin] }, async (request) => {
+    if (!request.isMultipart()) throw new BadRequestError('Oczekiwano pliku (multipart/form-data).');
+    const file = await request.file();
+    if (!file) throw new BadRequestError('Nie przesłano pliku.');
+    const buffer = await file.toBuffer();
+    return importUsersFromBuffer(buffer);
   });
 
   app.get('/api/users/:id', { preHandler: [verifyAuth, requireImporter] }, async (request) => {

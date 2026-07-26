@@ -11,7 +11,9 @@ import api, { apiError } from '@/lib/api';
 import { BRANDING_KEY } from '@/lib/useBranding';
 import { useAuthStore } from '@/stores/authStore';
 import SmtpSettings from '@/components/settings/SmtpSettings';
+import WzorApiEmailSettings from '@/components/settings/WzorApiEmailSettings';
 import ApiKeysManager from '@/components/settings/ApiKeysManager';
+import RegulaminSettings from '@/components/settings/RegulaminSettings';
 
 const { Title, Text } = Typography;
 const { TextArea } = Input;
@@ -170,7 +172,13 @@ export default function SettingsPage() {
       </Row>
 
       <div style={{ marginTop: 20 }}>
+        <RegulaminSettings />
+      </div>
+      <div style={{ marginTop: 20 }}>
         <SmtpSettings />
+      </div>
+      <div style={{ marginTop: 20 }}>
+        <WzorApiEmailSettings />
       </div>
       <div style={{ marginTop: 20 }}>
         <ApiKeysManager />

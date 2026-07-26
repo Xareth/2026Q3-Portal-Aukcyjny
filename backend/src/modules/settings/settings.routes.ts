@@ -14,6 +14,7 @@ const brandingSchema = z.object({
   contactEmail: z.string().max(160).optional(),
   contactPersonName: z.string().max(120).optional(),
   helpText: z.string().max(4000).optional(),
+  regulamin: z.string().max(100000).optional(),
 });
 
 const smtpSchema = z.object({
@@ -25,10 +26,21 @@ const smtpSchema = z.object({
   smtpPass: z.string().max(400).optional(), // puste = bez zmian
 });
 
+const wzorApiSchema = z.object({
+  emailProvider: z.enum(['smtp', 'wzorapi']).optional(),
+  wzorApiUrl: z.string().max(300).optional(),
+  wzorApiToken: z.string().max(600).optional(), // puste = bez zmian
+});
+
 export const settingsRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
   // Publiczny branding (używany m.in. na stronie logowania) — bez autoryzacji, bez SMTP
   app.get('/api/settings/public', async () => {
     return SettingsService.getPublic();
+  });
+
+  // Regulamin — publiczny odczyt (podgląd dla każdego zalogowanego i na logowaniu)
+  app.get('/api/settings/regulamin', async () => {
+    return SettingsService.getRegulamin();
   });
 
   // Pełne ustawienia dla admina (SMTP z zamaskowanym hasłem)
@@ -54,6 +66,19 @@ export const settingsRoutes: FastifyPluginAsync = async (app: FastifyInstance) =
       smtpPass: input.smtpPass || undefined,
     };
     const result = await SettingsService.updateSmtp(values);
+    await reloadEmailConfig();
+    return result;
+  });
+
+  // Zapis integracji e-mail przez Wzór API (Amazon SES) — rozwiązanie tymczasowe
+  app.put('/api/settings/email-provider', { preHandler: [verifyAuth, requireAdmin] }, async (request) => {
+    const input = wzorApiSchema.parse(request.body);
+    const values: Record<string, string | undefined> = {
+      emailProvider: input.emailProvider,
+      wzorApiUrl: input.wzorApiUrl,
+      wzorApiToken: input.wzorApiToken || undefined,
+    };
+    const result = await SettingsService.updateWzorApi(values);
     await reloadEmailConfig();
     return result;
   });

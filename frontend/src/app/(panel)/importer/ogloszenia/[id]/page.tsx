@@ -6,7 +6,7 @@
  */
 import React, { useMemo, useState, use } from 'react';
 import useSWR from 'swr';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import {
   Typography, Tabs, Tag, Button, Dropdown, Popconfirm, Spin, Alert, App, Card,
   Descriptions, Form, DatePicker, InputNumber, Switch, Space,
@@ -21,6 +21,7 @@ import ListingForm from '@/components/ListingForm';
 import EquipmentEditor, { equipmentMapToArray } from '@/components/EquipmentEditor';
 import GalleryUploader from '@/components/GalleryUploader';
 import DamagesEditor from '@/components/DamagesEditor';
+import AttachmentsEditor from '@/components/AttachmentsEditor';
 
 const { Title, Text } = Typography;
 
@@ -111,6 +112,8 @@ function CreateAuctionForm({ listing, onCreated }: { listing: any; onCreated: ()
 export default function EditListingPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const initialTab = searchParams.get('tab') === 'auction' ? 'auction' : 'vehicle';
   const { message } = App.useApp();
   const { data: listing, error, isLoading, mutate } = useSWR(`/listings/${id}`, fetcher);
 
@@ -185,7 +188,7 @@ export default function EditListingPage({ params }: { params: Promise<{ id: stri
     try {
       await api.delete(`/listings/${id}`);
       message.success('Ogłoszenie usunięte');
-      router.push('/importer/ogloszenia');
+      router.push('/importer/aukcje');
     } catch (e) {
       message.error(apiError(e, 'Nie udało się usunąć ogłoszenia'));
     }
@@ -238,6 +241,11 @@ export default function EditListingPage({ params }: { params: Promise<{ id: stri
       children: <DamagesEditor listingId={id} />,
     },
     {
+      key: 'attachments',
+      label: 'Załączniki',
+      children: <AttachmentsEditor listingId={id} />,
+    },
+    {
       key: 'auction',
       label: 'Aukcja',
       children: auction ? (
@@ -266,8 +274,8 @@ export default function EditListingPage({ params }: { params: Promise<{ id: stri
 
   return (
     <div>
-      <Button icon={<ArrowLeftOutlined />} type="text" onClick={() => router.push('/importer/ogloszenia')} style={{ marginBottom: 12 }}>
-        Wróć do ogłoszeń
+      <Button icon={<ArrowLeftOutlined />} type="text" onClick={() => router.push('/importer/aukcje')} style={{ marginBottom: 12 }}>
+        Wróć do listy
       </Button>
 
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
@@ -300,7 +308,7 @@ export default function EditListingPage({ params }: { params: Promise<{ id: stri
         </Space>
       </div>
 
-      <Tabs style={{ marginTop: 16 }} items={tabs} />
+      <Tabs style={{ marginTop: 16 }} items={tabs} defaultActiveKey={initialTab} />
     </div>
   );
 }

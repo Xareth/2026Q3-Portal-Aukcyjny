@@ -4,13 +4,17 @@ import React, { useState } from 'react';
 import useSWR from 'swr';
 import {
   Table, Tag, Typography, Spin, Alert, Button, App, Segmented, Space,
-  Modal, Form, Input, Select, Switch, Popconfirm,
+  Modal, Form, Input, Select, Switch, Popconfirm, Upload, Badge, Tabs, Empty,
 } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
-import { PlusOutlined, EditOutlined, KeyOutlined, DeleteOutlined, MailOutlined } from '@ant-design/icons';
+import {
+  PlusOutlined, EditOutlined, KeyOutlined, DeleteOutlined, MailOutlined,
+  DownloadOutlined, UploadOutlined, CheckOutlined, CloseOutlined,
+} from '@ant-design/icons';
 import { fetcher } from '@/lib/swr';
 import api, { apiError } from '@/lib/api';
-import { formatDate } from '@/lib/format';
+import { useAuthStore } from '@/stores/authStore';
+import { formatDate, formatDateTime } from '@/lib/format';
 
 const { Title, Text, Paragraph } = Typography;
 
@@ -25,6 +29,18 @@ interface User {
   companyName: string;
   nip: string;
   phone: string;
+  createdAt: string;
+}
+
+interface RegRequest {
+  id: string;
+  email: string;
+  fullName: string;
+  companyName: string | null;
+  nip: string | null;
+  phone: string | null;
+  message: string | null;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED';
   createdAt: string;
 }
 
@@ -61,9 +77,18 @@ const FILTER_OPTIONS: { value: 'ALL' | Role; label: string }[] = [
   ...ROLE_OPTIONS,
 ];
 
+const REQ_STATUS: Record<RegRequest['status'], { label: string; color: string }> = {
+  PENDING: { label: 'Oczekuje', color: 'orange' },
+  APPROVED: { label: 'Zaakceptowany', color: 'green' },
+  REJECTED: { label: 'Odrzucony', color: 'red' },
+};
+
 export default function UsersPage() {
   const { message } = App.useApp();
+  const currentUser = useAuthStore((s) => s.user);
+  const isAdmin = currentUser?.role === 'ADMIN';
   const { data, error, isLoading, mutate } = useSWR<User[]>('/users', fetcher);
+  const { data: requests, mutate: mutateReq } = useSWR<RegRequest[]>(isAdmin ? '/registration-requests' : null, fetcher);
 
   const [roleFilter, setRoleFilter] = useState<'ALL' | Role>('ALL');
 
@@ -80,6 +105,9 @@ export default function UsersPage() {
   const [inviteLink, setInviteLink] = useState<string | null>(null);
   const [sendInvite, setSendInvite] = useState(true);
 
+  const [importing, setImporting] = useState(false);
+  const [importResult, setImportResult] = useState<any | null>(null);
+
   const handleInviteResult = (invite: InviteResult | undefined | null) => {
     if (!invite) return;
     if (invite.emailed) {
@@ -93,6 +121,7 @@ export default function UsersPage() {
   if (error) return <Alert type="error" message="Nie udało się pobrać użytkowników" />;
 
   const users = (data || []).filter((u) => roleFilter === 'ALL' || u.role === roleFilter);
+  const pendingReqs = (requests || []).filter((r) => r.status === 'PENDING');
 
   const openCreate = () => {
     setEditing(null);
@@ -199,6 +228,60 @@ export default function UsersPage() {
     }
   };
 
+  // ── Excel: pobierz szablon / importuj ──────────────────────────────────────
+  const downloadTemplate = async () => {
+    try {
+      const res = await api.get('/users/template.xlsx', { responseType: 'blob' });
+      const url = window.URL.createObjectURL(new Blob([res.data]));
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'uzytkownicy-szablon.xlsx';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.URL.revokeObjectURL(url);
+    } catch (e) {
+      message.error(apiError(e));
+    }
+  };
+
+  const importExcel = async (file: File) => {
+    setImporting(true);
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      const { data } = await api.post('/users/import', fd, { headers: { 'Content-Type': 'multipart/form-data' } });
+      setImportResult(data);
+      await mutate();
+    } catch (e) {
+      message.error(apiError(e));
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  // ── Wnioski o rejestrację ──────────────────────────────────────────────────
+  const approveReq = async (id: string) => {
+    try {
+      const { data } = await api.post(`/registration-requests/${id}/approve`);
+      message.success('Wniosek zaakceptowany — konto utworzone, wysłano zaproszenie');
+      handleInviteResult(data?.invite as InviteResult | undefined);
+      await Promise.all([mutateReq(), mutate()]);
+    } catch (e) {
+      message.error(apiError(e));
+    }
+  };
+
+  const rejectReq = async (id: string) => {
+    try {
+      await api.post(`/registration-requests/${id}/reject`, {});
+      message.success('Wniosek odrzucony');
+      await mutateReq();
+    } catch (e) {
+      message.error(apiError(e));
+    }
+  };
+
   const columns: ColumnsType<User> = [
     {
       title: 'Użytkownik',
@@ -281,32 +364,87 @@ export default function UsersPage() {
     },
   ];
 
-  return (
-    <div>
-      <div
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: 8,
-        }}
-      >
-        <Title level={3} style={{ margin: 0 }}>
-          Użytkownicy
-        </Title>
-        <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
-          Nowy użytkownik
-        </Button>
-      </div>
+  const reqColumns: ColumnsType<RegRequest> = [
+    {
+      title: 'Wnioskujący',
+      key: 'who',
+      render: (_, r) => (
+        <div>
+          <Text strong>{r.fullName}</Text>
+          <div style={{ fontSize: 12, color: '#98989d' }}>{r.email}</div>
+        </div>
+      ),
+    },
+    {
+      title: 'Firma',
+      key: 'company',
+      render: (_, r) =>
+        r.companyName ? (
+          <div>
+            <Text>{r.companyName}</Text>
+            {r.nip ? <div style={{ fontSize: 12, color: '#98989d' }}>NIP: {r.nip}</div> : null}
+          </div>
+        ) : (
+          '—'
+        ),
+    },
+    { title: 'Telefon', dataIndex: 'phone', key: 'phone', render: (v: string) => v || '—' },
+    {
+      title: 'Wiadomość',
+      dataIndex: 'message',
+      key: 'message',
+      render: (v: string) => (v ? <Text style={{ fontSize: 12 }}>{v}</Text> : <Text type="secondary">—</Text>),
+    },
+    { title: 'Złożono', dataIndex: 'createdAt', key: 'createdAt', render: (d: string) => formatDateTime(d) },
+    {
+      title: 'Status',
+      dataIndex: 'status',
+      key: 'status',
+      render: (s: RegRequest['status']) => <Tag color={REQ_STATUS[s].color}>{REQ_STATUS[s].label}</Tag>,
+    },
+    {
+      title: 'Akcje',
+      key: 'action',
+      render: (_, r) =>
+        r.status === 'PENDING' ? (
+          <Space>
+            <Popconfirm
+              title="Zaakceptować wniosek?"
+              description="Utworzy konto dealera i wyśle zaproszenie (link do ustawienia hasła)."
+              okText="Akceptuj"
+              cancelText="Anuluj"
+              onConfirm={() => approveReq(r.id)}
+            >
+              <Button type="primary" size="small" icon={<CheckOutlined />}>
+                Akceptuj
+              </Button>
+            </Popconfirm>
+            <Popconfirm
+              title="Odrzucić wniosek?"
+              okText="Odrzuć"
+              cancelText="Anuluj"
+              okButtonProps={{ danger: true }}
+              onConfirm={() => rejectReq(r.id)}
+            >
+              <Button danger size="small" icon={<CloseOutlined />}>
+                Odrzuć
+              </Button>
+            </Popconfirm>
+          </Space>
+        ) : (
+          <Text type="secondary">—</Text>
+        ),
+    },
+  ];
 
+  const usersTab = (
+    <>
       <Segmented<'ALL' | Role>
         options={FILTER_OPTIONS}
         value={roleFilter}
         onChange={(v) => setRoleFilter(v)}
-        style={{ margin: '16px 0' }}
+        style={{ margin: '8px 0 16px' }}
       />
-
       <Table<User>
         rowKey="id"
         dataSource={users}
@@ -314,6 +452,63 @@ export default function UsersPage() {
         pagination={false}
         locale={{ emptyText: 'Brak użytkowników' }}
       />
+    </>
+  );
+
+  const requestsTab = (
+    <Table<RegRequest>
+      rowKey="id"
+      dataSource={requests || []}
+      columns={reqColumns}
+      pagination={false}
+      locale={{ emptyText: <Empty description="Brak wniosków o rejestrację" /> }}
+    />
+  );
+
+  return (
+    <div>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+        <Title level={3} style={{ margin: 0 }}>
+          Użytkownicy
+        </Title>
+        <Space wrap>
+          {isAdmin && (
+            <>
+              <Button icon={<DownloadOutlined />} onClick={downloadTemplate}>
+                Pobierz szablon Excel
+              </Button>
+              <Upload showUploadList={false} accept=".xlsx" beforeUpload={(f) => { importExcel(f as File); return false; }}>
+                <Button icon={<UploadOutlined />} loading={importing}>
+                  Importuj z Excela
+                </Button>
+              </Upload>
+            </>
+          )}
+          <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
+            Nowy użytkownik
+          </Button>
+        </Space>
+      </div>
+
+      {isAdmin ? (
+        <Tabs
+          style={{ marginTop: 8 }}
+          items={[
+            { key: 'users', label: 'Użytkownicy', children: usersTab },
+            {
+              key: 'requests',
+              label: (
+                <Badge count={pendingReqs.length} size="small" offset={[12, -2]}>
+                  <span>Wnioski o rejestrację</span>
+                </Badge>
+              ),
+              children: requestsTab,
+            },
+          ]}
+        />
+      ) : (
+        <div style={{ marginTop: 16 }}>{usersTab}</div>
+      )}
 
       <Modal
         title={editing ? 'Edytuj użytkownika' : 'Nowy użytkownik'}
@@ -423,13 +618,58 @@ export default function UsersPage() {
         <Alert
           type="warning"
           showIcon
-          message="SMTP nie jest skonfigurowany — przekaż ten link dealerowi ręcznie."
+          message="SMTP nie jest skonfigurowany — przekaż ten link użytkownikowi ręcznie."
           style={{ marginBottom: 16 }}
         />
         {inviteLink && (
           <Paragraph copyable={{ text: inviteLink }} style={{ wordBreak: 'break-all' }}>
             {inviteLink}
           </Paragraph>
+        )}
+      </Modal>
+
+      <Modal
+        title="Wynik importu z Excela"
+        open={!!importResult}
+        onCancel={() => setImportResult(null)}
+        footer={[
+          <Button key="close" type="primary" onClick={() => setImportResult(null)}>
+            Zamknij
+          </Button>,
+        ]}
+      >
+        {importResult && (
+          <div>
+            <Space size="middle" style={{ marginBottom: 12 }}>
+              <Tag color="green">Utworzono: {importResult.summary?.created ?? 0}</Tag>
+              <Tag color="orange">Pominięto: {importResult.summary?.skipped ?? 0}</Tag>
+              <Tag color="red">Błędy: {importResult.summary?.errors ?? 0}</Tag>
+            </Space>
+            {(importResult.skipped?.length > 0) && (
+              <Paragraph style={{ marginBottom: 6 }}>
+                <Text type="secondary">Pominięte (już istnieją): </Text>
+                {importResult.skipped.map((s: any) => s.email).join(', ')}
+              </Paragraph>
+            )}
+            {(importResult.errors?.length > 0) && (
+              <div>
+                <Text type="secondary">Błędy:</Text>
+                <ul style={{ margin: '4px 0 0', paddingLeft: 18 }}>
+                  {importResult.errors.map((e: any, i: number) => (
+                    <li key={i} style={{ fontSize: 13 }}>Wiersz {e.row}{e.email ? ` (${e.email})` : ''}: {e.reason}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {importResult.summary?.created > 0 && (
+              <Alert
+                type="success"
+                showIcon
+                style={{ marginTop: 12 }}
+                message="Nowi użytkownicy dostali e-mail z linkiem do ustawienia hasła (jeśli SMTP jest skonfigurowany)."
+              />
+            )}
+          </div>
         )}
       </Modal>
     </div>

@@ -1,12 +1,12 @@
 'use client';
 
-import React, { useState, use } from 'react';
+import React, { useState, use, useEffect, useRef } from 'react';
 import useSWR from 'swr';
 import { useRouter } from 'next/navigation';
 import dayjs from 'dayjs';
 import {
   Row, Col, Card, Tag, Typography, Button, Spin, Alert, App, Tabs, Table, Empty,
-  Popconfirm, Modal, Form, DatePicker, InputNumber, Descriptions, Space,
+  Popconfirm, Modal, Form, DatePicker, InputNumber, Descriptions, Space, Timeline,
 } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { ArrowLeftOutlined, EditOutlined, PlayCircleOutlined, StopOutlined, RedoOutlined } from '@ant-design/icons';
@@ -19,8 +19,51 @@ import Gallery from '@/components/Gallery';
 import VehicleSpecs from '@/components/VehicleSpecs';
 import EquipmentView from '@/components/EquipmentView';
 import DamagesView from '@/components/DamagesView';
+import AttachmentsView from '@/components/AttachmentsView';
 
 const { Title, Text } = Typography;
+
+interface AuctionEvent {
+  id: string;
+  type: string;
+  message: string;
+  amount: number | null;
+  actorName: string | null;
+  createdAt: string;
+}
+
+function historyColor(type: string): string {
+  switch (type) {
+    case 'AWARDED': return 'green';
+    case 'BID': return 'green';
+    case 'CANCELLED': return 'red';
+    case 'LISTING_EDIT': return 'purple';
+    case 'ENDED':
+    case 'EXTENDED':
+    case 'RELISTED':
+    case 'STARTED': return 'blue';
+    default: return 'gray';
+  }
+}
+
+function HistoryTimeline({ events }: { events: AuctionEvent[] }) {
+  if (!events || events.length === 0) return <Empty description="Brak zdarzeń w historii" />;
+  return (
+    <Timeline
+      items={events.map((e) => ({
+        color: historyColor(e.type),
+        children: (
+          <div>
+            <Text>{e.message}</Text>
+            <div style={{ fontSize: 12, color: '#98989d' }}>
+              {formatDateTime(e.createdAt)}{e.actorName ? ` · ${e.actorName}` : ''}
+            </div>
+          </div>
+        ),
+      }))}
+    />
+  );
+}
 
 interface Bid {
   id: string;
@@ -58,10 +101,25 @@ export default function ImporterAuctionDetail({ params }: { params: Promise<{ id
   const router = useRouter();
   const { message } = App.useApp();
   const { data, error, isLoading, mutate } = useSWR(`/auctions/${id}`, fetcher, { refreshInterval: 10000 });
+  const { data: history } = useSWR(`/auctions/${id}/history`, fetcher, { refreshInterval: 15000 });
   const [editOpen, setEditOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [busy, setBusy] = useState(false);
   const [form] = Form.useForm<ScheduleForm>();
+
+  // Flash najnowszego wiersza oferty, gdy pojawi się nowa oferta
+  const [flashBidId, setFlashBidId] = useState<string | null>(null);
+  const prevTop = useRef<string | null>(null);
+  useEffect(() => {
+    const top = (data as AuctionDetail | undefined)?.bids?.[0]?.id ?? null;
+    if (prevTop.current !== null && top && top !== prevTop.current) {
+      setFlashBidId(top);
+      const t = setTimeout(() => setFlashBidId(null), 2200);
+      prevTop.current = top;
+      return () => clearTimeout(t);
+    }
+    prevTop.current = top;
+  }, [data]);
 
   if (isLoading) return <Spin size="large" style={{ display: 'block', margin: '80px auto' }} />;
   if (error) return <Alert type="error" message="Nie udało się pobrać aukcji" />;
@@ -312,7 +370,13 @@ export default function ImporterAuctionDetail({ params }: { params: Promise<{ id
         {a.bids.length === 0 ? (
           <Empty description="Brak ofert" />
         ) : (
-          <Table<Bid> rowKey="id" columns={bidColumns} dataSource={a.bids} pagination={false} />
+          <Table<Bid>
+            rowKey="id"
+            columns={bidColumns}
+            dataSource={a.bids}
+            pagination={false}
+            rowClassName={(b) => (b.id === flashBidId ? 'row-flash' : '')}
+          />
         )}
       </Card>
 
@@ -332,6 +396,14 @@ export default function ImporterAuctionDetail({ params }: { params: Promise<{ id
             ...((a.listing.damages || []).length > 0
               ? [{ key: 'damages', label: `Szkody (${a.listing.damages.length})`, children: <DamagesView damages={a.listing.damages} /> }]
               : []),
+            ...((a.listing.attachments || []).length > 0
+              ? [{ key: 'attachments', label: `Załączniki (${a.listing.attachments.length})`, children: <AttachmentsView attachments={a.listing.attachments} /> }]
+              : []),
+            {
+              key: 'history',
+              label: `Historia${history?.length ? ` (${history.length})` : ''}`,
+              children: <HistoryTimeline events={history || []} />,
+            },
           ]}
         />
       </Card>

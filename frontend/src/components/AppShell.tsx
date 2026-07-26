@@ -5,11 +5,12 @@ import { Layout, Menu, Typography, Tag, Button, Dropdown, Avatar, Grid, Modal, D
 import {
   CarOutlined, AppstoreOutlined, TeamOutlined, MenuOutlined, SettingOutlined,
   DollarOutlined, LogoutOutlined, UserOutlined, TrophyOutlined, QuestionCircleOutlined,
-  PhoneOutlined, MailOutlined,
+  PhoneOutlined, MailOutlined, ReadOutlined, FileTextOutlined,
 } from '@ant-design/icons';
 import { usePathname, useRouter } from 'next/navigation';
 import { useAuthStore } from '@/stores/authStore';
 import { useBranding, hasContact } from '@/lib/useBranding';
+import NotificationBell from '@/components/NotificationBell';
 import type { Role } from '@/types';
 
 const { Sider, Header, Content } = Layout;
@@ -26,11 +27,11 @@ function menuForRole(role: Role) {
     return [
       { key: '/dealer/aukcje', icon: <TrophyOutlined />, label: 'Aukcje' },
       { key: '/dealer/moje-oferty', icon: <DollarOutlined />, label: 'Moje oferty' },
+      { key: '/pomoc', icon: <ReadOutlined />, label: 'Instrukcja' },
     ];
   }
   const items: any[] = [
-    { key: '/importer/aukcje', icon: <TrophyOutlined />, label: 'Aukcje' },
-    { key: '/importer/ogloszenia', icon: <CarOutlined />, label: 'Ogłoszenia' },
+    { key: '/importer/aukcje', icon: <TrophyOutlined />, label: 'Aukcje i ogłoszenia' },
     {
       key: 'slowniki',
       icon: <AppstoreOutlined />,
@@ -46,6 +47,7 @@ function menuForRole(role: Role) {
     items.push({ key: '/importer/uzytkownicy', icon: <TeamOutlined />, label: 'Użytkownicy' });
     items.push({ key: '/importer/ustawienia', icon: <SettingOutlined />, label: 'Ustawienia' });
   }
+  items.push({ key: '/pomoc', icon: <ReadOutlined />, label: 'Instrukcja' });
   return items;
 }
 
@@ -148,11 +150,14 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                 {!isMobile && 'Pomoc'}
               </Button>
             )}
+            <NotificationBell />
             <Tag color={ROLE_LABEL[user.role].color}>{ROLE_LABEL[user.role].label}</Tag>
             <Dropdown
               menu={{
                 items: [
                   { key: 'profil', icon: <UserOutlined />, label: 'Profil', onClick: () => router.push('/profil') },
+                  { key: 'instrukcja', icon: <ReadOutlined />, label: 'Instrukcja', onClick: () => router.push('/pomoc') },
+                  { key: 'regulamin', icon: <FileTextOutlined />, label: 'Regulamin', onClick: () => router.push('/regulamin') },
                   { type: 'divider' },
                   { key: 'logout', icon: <LogoutOutlined />, label: 'Wyloguj', onClick: handleLogout },
                 ],

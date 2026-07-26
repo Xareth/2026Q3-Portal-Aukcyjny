@@ -9,6 +9,7 @@ import type { MultipartFile } from '@fastify/multipart';
 import { prisma } from '../../core/database/client.js';
 import { NotFoundError, BadRequestError } from '../../core/exceptions/ApiError.js';
 import { damageUploadDir, damagePhotoUrl, UPLOADS_DIR } from '../../core/utils/uploads.js';
+import { logAuctionChangeForListing } from '../../core/utils/auctionActivity.js';
 
 const ALLOWED = ['image/jpeg', 'image/png', 'image/webp', 'image/avif'];
 
@@ -39,7 +40,11 @@ export const DamagesService = {
     return damages.map(damageView);
   },
 
-  async create(listingId: string, input: { opis?: string | null; kwota?: number | string | null }) {
+  async create(
+    listingId: string,
+    input: { opis?: string | null; kwota?: number | string | null },
+    actor?: { id?: string | null; name?: string | null },
+  ) {
     const listing = await prisma.listing.findUnique({ where: { id: listingId } });
     if (!listing) throw new NotFoundError('Nie znaleziono ogłoszenia.');
     const count = await prisma.listingDamage.count({ where: { listingId } });
@@ -47,6 +52,7 @@ export const DamagesService = {
       data: { listingId, opis: input.opis ?? null, kwota: (input.kwota as any) ?? null, order: count },
       include: { photos: true },
     });
+    await logAuctionChangeForListing(listingId, actor ?? null, 'Dodano szkodę komunikacyjną');
     return damageView(d);
   },
 

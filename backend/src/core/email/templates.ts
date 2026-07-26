@@ -94,3 +94,46 @@ export function wonEmail(fullName: string, vehicle: string, amount: number, auct
     text: `Wygrałeś aukcję ${vehicle} ofertą ${amount.toLocaleString('pl-PL')} zł. Importer skontaktuje się w sprawie finalizacji. ${link}`,
   };
 }
+
+/** Do administratora — nowy wniosek o rejestrację dealera. */
+export function registrationRequestAdminEmail(req: {
+  fullName: string; email: string; companyName?: string | null; nip?: string | null; phone?: string | null; message?: string | null;
+}) {
+  const link = `${frontendUrl()}/importer/uzytkownicy`;
+  const rows = [
+    ['Imię i nazwisko', req.fullName],
+    ['E-mail', req.email],
+    ['Firma', req.companyName || '—'],
+    ['NIP', req.nip || '—'],
+    ['Telefon', req.phone || '—'],
+    ['Wiadomość', req.message || '—'],
+  ]
+    .map(([k, v]) => `<tr><td style="padding:4px 10px;color:#8e8e93">${k}</td><td style="padding:4px 10px"><b>${v}</b></td></tr>`)
+    .join('');
+  return {
+    subject: `Nowy wniosek o rejestrację — ${req.fullName}`,
+    html: layout(
+      'Nowy wniosek o rejestrację dealera',
+      `<p>Wpłynął nowy wniosek o rejestrację w portalu aukcyjnym:</p>
+       <table style="border-collapse:collapse;margin:8px 0">${rows}</table>
+       <p>Zaloguj się do panelu, aby zaakceptować lub odrzucić wniosek.</p>
+       ${button(link, 'Przejdź do użytkowników')}`,
+    ),
+    text: `Nowy wniosek o rejestrację: ${req.fullName} (${req.email}), firma: ${req.companyName || '—'}, NIP: ${req.nip || '—'}, tel: ${req.phone || '—'}. Panel: ${link}`,
+  };
+}
+
+/** Do wnioskującego — wniosek odrzucony. */
+export function registrationRejectedEmail(fullName: string, note?: string | null) {
+  return {
+    subject: 'Wniosek o rejestrację — decyzja',
+    html: layout(
+      'Wniosek o rejestrację',
+      `<p>Cześć ${fullName}, dziękujemy za zainteresowanie portalem aukcyjnym.</p>
+       <p>Niestety Twój wniosek o rejestrację nie został zaakceptowany.</p>
+       ${note ? `<p style="color:#8e8e93">Uwaga: ${note}</p>` : ''}
+       <p>W razie pytań skontaktuj się z nami.</p>`,
+    ),
+    text: `Cześć ${fullName}, Twój wniosek o rejestrację nie został zaakceptowany.${note ? ' Uwaga: ' + note : ''}`,
+  };
+}

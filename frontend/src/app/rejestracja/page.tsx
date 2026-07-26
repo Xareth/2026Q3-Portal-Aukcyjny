@@ -1,42 +1,58 @@
 'use client';
 
+/**
+ * Opis: Wniosek o rejestrację dealera. Nie tworzy konta od razu — wysyła wniosek,
+ * który administrator akceptuje lub odrzuca. Po akceptacji użytkownik dostaje
+ * e-mail z linkiem do ustawienia hasła.
+ */
 import React, { useState } from 'react';
-import { Form, Input, Button, Card, Typography, App } from 'antd';
-import { useRouter } from 'next/navigation';
+import { Form, Input, Button, Card, Typography, App, Result } from 'antd';
 import Link from 'next/link';
 import api, { apiError } from '@/lib/api';
-import { useAuthStore } from '@/stores/authStore';
 
 const { Title, Text } = Typography;
+const { TextArea } = Input;
 
 export default function RegisterPage() {
   const { message } = App.useApp();
   const [loading, setLoading] = useState(false);
-  const router = useRouter();
-  const setAuth = useAuthStore((s) => s.setAuth);
+  const [submitted, setSubmitted] = useState(false);
 
   const onFinish = async (values: any) => {
     setLoading(true);
     try {
-      const { data } = await api.post('/auth/register', values);
-      setAuth(data.token, data.user);
-      message.success('Konto utworzone. Witamy!');
-      router.replace('/dealer/aukcje');
+      await api.post('/registration-requests', values);
+      setSubmitted(true);
     } catch (e) {
-      message.error(apiError(e, 'Błąd rejestracji'));
+      message.error(apiError(e, 'Nie udało się złożyć wniosku'));
     } finally {
       setLoading(false);
     }
   };
 
+  if (submitted) {
+    return (
+      <div className="auth-bg">
+        <Card className="glass-panel" style={{ width: 460 }}>
+          <Result
+            status="success"
+            title="Wniosek złożony"
+            subTitle="Dziękujemy! Twój wniosek o rejestrację trafił do administratora. Po akceptacji otrzymasz e-mail z linkiem do ustawienia hasła."
+            extra={<Link href="/login"><Button type="primary">Wróć do logowania</Button></Link>}
+          />
+        </Card>
+      </div>
+    );
+  }
+
   return (
     <div className="auth-bg">
       <Card className="glass-panel" style={{ width: 460 }}>
         <Title level={3} style={{ textAlign: 'center', marginBottom: 4 }}>
-          Rejestracja dealera
+          Wniosek o rejestrację
         </Title>
         <Text type="secondary" style={{ display: 'block', textAlign: 'center', marginBottom: 24 }}>
-          Załóż konto, aby licytować pojazdy
+          Złóż wniosek — po akceptacji administratora dostaniesz dostęp do licytacji
         </Text>
         <Form layout="vertical" onFinish={onFinish} requiredMark={false}>
           <Form.Item name="companyName" label="Nazwa firmy" rules={[{ required: true, message: 'Podaj nazwę firmy' }]}>
@@ -61,12 +77,12 @@ export default function RegisterPage() {
           >
             <Input size="large" placeholder="jan@firma.pl" />
           </Form.Item>
-          <Form.Item name="password" label="Hasło" rules={[{ required: true, min: 6, message: 'Min. 6 znaków' }]}>
-            <Input.Password size="large" placeholder="••••••" />
+          <Form.Item name="message" label="Wiadomość (opcjonalnie)">
+            <TextArea rows={3} placeholder="Np. czym się zajmujecie, skąd o nas wiecie..." />
           </Form.Item>
           <Form.Item style={{ marginBottom: 12 }}>
             <Button type="primary" htmlType="submit" loading={loading} block size="large">
-              Utwórz konto
+              Złóż wniosek
             </Button>
           </Form.Item>
         </Form>

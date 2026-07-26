@@ -21,7 +21,8 @@ export const damagesRoutes: FastifyPluginAsync = async (app: FastifyInstance) =>
   app.post('/api/listings/:id/damages', { preHandler: [verifyAuth, requireImporter] }, async (request, reply) => {
     const { id } = request.params as { id: string };
     const input = damageSchema.parse(request.body);
-    return reply.status(201).send(await DamagesService.create(id, input));
+    const actor = { id: request.authUser!.id, name: request.authUser!.fullName };
+    return reply.status(201).send(await DamagesService.create(id, input, actor));
   });
 
   app.patch('/api/damages/:damageId', { preHandler: [verifyAuth, requireImporter] }, async (request) => {

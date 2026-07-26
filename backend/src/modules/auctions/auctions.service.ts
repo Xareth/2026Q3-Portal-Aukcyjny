@@ -7,7 +7,15 @@ import { prisma } from '../../core/database/client.js';
 import { NotFoundError, BadRequestError, ConflictError } from '../../core/exceptions/ApiError.js';
 import { sendMailAsync, isEmailConfigured } from '../../core/email/mailer.js';
 import { wonEmail, auctionEndedLeaderEmail } from '../../core/email/templates.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
+import { EventsService } from '../notifications/events.service.js';
 import type { CreateAuctionInput, UpdateAuctionInput } from './auctions.schemas.js';
+
+/** Distinct id dealerów, którzy złożyli oferty w danej aukcji. */
+async function participantIds(auctionId: string): Promise<string[]> {
+  const rows = await prisma.bid.findMany({ where: { auctionId }, distinct: ['dealerId'], select: { dealerId: true } });
+  return rows.map((r) => r.dealerId);
+}
 
 /** Etykieta pojazdu „Marka Model Wersja". */
 function vehicleLabel(l: { marka?: string | null; model?: string | null; wersja?: string | null } | null): string {
@@ -72,7 +80,7 @@ export const AuctionsService = {
       await prisma.listing.update({ where: { id: listing.id }, data: { status: 'PUBLISHED' } });
     }
 
-    return prisma.auction.create({
+    const created = await prisma.auction.create({
       data: {
         listingId: input.listingId,
         status,
@@ -83,6 +91,8 @@ export const AuctionsService = {
         antiSnipingMinutes: input.antiSnipingMinutes ?? 5,
       },
     });
+    await EventsService.log(created.id, { type: 'CREATED', message: `Utworzono aukcję (status: ${status})` });
+    return created;
   },
 
   async update(id: string, input: UpdateAuctionInput) {
@@ -120,7 +130,24 @@ export const AuctionsService = {
     const auction = await prisma.auction.findUnique({ where: { id } });
     if (!auction) throw new NotFoundError('Nie znaleziono aukcji.');
     if (auction.status === 'AWARDED') throw new BadRequestError('Nie można anulować rozstrzygniętej aukcji.');
-    return prisma.auction.update({ where: { id }, data: { status: 'CANCELLED' } });
+    const updated = await prisma.auction.update({ where: { id }, data: { status: 'CANCELLED' } });
+    try {
+      const listing = await prisma.listing.findUnique({
+        where: { id: auction.listingId },
+        select: { marka: true, model: true, wersja: true },
+      });
+      const vehicle = vehicleLabel(listing);
+      await EventsService.log(id, { type: 'CANCELLED', message: 'Aukcja anulowana' });
+      await NotificationsService.notifyMany(await participantIds(id), {
+        type: 'AUCTION_CANCELLED',
+        title: 'Aukcja anulowana',
+        body: `Aukcja „${vehicle}" została anulowana.`,
+        auctionId: id,
+      });
+    } catch {
+      /* powiadomienia pomocnicze */
+    }
+    return updated;
   },
 
   /** Ręczne rozstrzygnięcie — importer wskazuje zwycięską ofertę. */
@@ -138,16 +165,42 @@ export const AuctionsService = {
       data: { status: 'AWARDED', awardedBidId: bidId, awardedById: userId, awardedAt: new Date() },
     });
 
-    // Powiadom zwycięzcę
+    const listing = await prisma.listing.findUnique({
+      where: { id: auction.listingId },
+      select: { marka: true, model: true, wersja: true },
+    });
+    const vehicle = vehicleLabel(listing);
+    const kwota = (num(bid.amount) ?? 0).toLocaleString('pl-PL');
+
+    // Powiadom zwycięzcę e-mailem
     if (bid.dealer?.email) {
-      const listing = await prisma.listing.findUnique({
-        where: { id: auction.listingId },
-        select: { marka: true, model: true, wersja: true },
+      sendMailAsync({ to: bid.dealer.email, ...wonEmail(bid.dealer.fullName, vehicle, num(bid.amount) ?? 0, id) });
+    }
+
+    // Historia + powiadomienia w aplikacji
+    try {
+      const winnerLabel = bid.dealer?.companyName || bid.dealer?.fullName || 'dealer';
+      await EventsService.log(id, {
+        type: 'AWARDED',
+        message: `Rozstrzygnięto — zwycięzca: ${winnerLabel} (${kwota} zł)`,
+        amount: num(bid.amount),
+        actorId: userId,
       });
-      sendMailAsync({
-        to: bid.dealer.email,
-        ...wonEmail(bid.dealer.fullName, vehicleLabel(listing), num(bid.amount) ?? 0, id),
+      await NotificationsService.notify(bid.dealerId, {
+        type: 'AUCTION_WON',
+        title: 'Wygrałeś aukcję!',
+        body: `Twoja oferta ${kwota} zł na „${vehicle}" została wybrana.`,
+        auctionId: id,
       });
+      const others = (await participantIds(id)).filter((d) => d !== bid.dealerId);
+      await NotificationsService.notifyMany(others, {
+        type: 'AUCTION_LOST',
+        title: 'Aukcja rozstrzygnięta',
+        body: `Aukcja „${vehicle}" została rozstrzygnięta — wybrano inną ofertę.`,
+        auctionId: id,
+      });
+    } catch {
+      /* powiadomienia pomocnicze */
     }
 
     return updated;
@@ -176,6 +229,9 @@ export const AuctionsService = {
     const now = new Date();
     const newEnd = new Date(now.getTime() + durationMs);
 
+    // Uczestnicy poprzedniego cyklu — zanim usuniemy oferty (do powiadomienia o wznowieniu)
+    const prevParticipants = await participantIds(id);
+
     await prisma.$transaction([
       // Zdejmij referencję do zwycięzcy zanim usuniemy oferty
       prisma.auction.update({
@@ -195,6 +251,26 @@ export const AuctionsService = {
         where: { id: auction.listingId, status: 'ARCHIVED' },
         data: { status: 'PUBLISHED' },
       });
+    }
+
+    try {
+      const listing = await prisma.listing.findUnique({
+        where: { id: auction.listingId },
+        select: { marka: true, model: true, wersja: true },
+      });
+      const vehicle = vehicleLabel(listing);
+      await EventsService.log(id, {
+        type: 'RELISTED',
+        message: `Wystawiono ponownie — nowy koniec ${newEnd.toLocaleString('pl-PL')}`,
+      });
+      await NotificationsService.notifyMany(prevParticipants, {
+        type: 'AUCTION_RELISTED',
+        title: 'Aukcja wystawiona ponownie',
+        body: `Aukcja „${vehicle}" została wznowiona — możesz licytować ponownie.`,
+        auctionId: id,
+      });
+    } catch {
+      /* powiadomienia pomocnicze */
     }
 
     return prisma.auction.findUnique({ where: { id } });
@@ -248,6 +324,7 @@ export const AuctionsService = {
             photos: { orderBy: [{ isMain: 'desc' }, { order: 'asc' }] },
             equipment: { include: { field: { include: { group: true } } } },
             damages: { orderBy: { order: 'asc' }, include: { photos: { orderBy: { order: 'asc' } } } },
+            attachments: { orderBy: { order: 'asc' } },
           },
         },
         bids: {
@@ -327,6 +404,7 @@ export const AuctionsService = {
             photos: { orderBy: [{ isMain: 'desc' }, { order: 'asc' }] },
             equipment: { include: { field: { include: { group: true } } } },
             damages: { orderBy: { order: 'asc' }, include: { photos: { orderBy: { order: 'asc' } } } },
+            attachments: { orderBy: { order: 'asc' } },
           },
         },
       },
@@ -398,24 +476,53 @@ export const AuctionsService = {
       data: { status: 'ENDED' },
     });
 
-    // Powiadom prowadzącego dealera o zakończeniu (jednorazowo — po zmianie na ENDED
-    // te aukcje nie pojawią się w kolejnym sweepie)
-    if (ending.length && isEmailConfigured()) {
+    // Po zakończeniu (jednorazowo — te aukcje nie pojawią się w kolejnym sweepie):
+    // historia + powiadomienia w aplikacji dla importera i lidera + e-mail do lidera.
+    if (ending.length) {
+      const staff = await NotificationsService.importerStaffIds();
       for (const a of ending) {
-        const top = await prisma.bid.findFirst({
-          where: { auctionId: a.id },
-          orderBy: [{ amount: 'desc' }, { createdAt: 'asc' }],
-          include: { dealer: true },
-        });
-        if (top?.dealer?.email) {
+        try {
+          const top = await prisma.bid.findFirst({
+            where: { auctionId: a.id },
+            orderBy: [{ amount: 'desc' }, { createdAt: 'asc' }],
+            include: { dealer: true },
+          });
           const listing = await prisma.listing.findUnique({
             where: { id: a.listingId },
             select: { marka: true, model: true, wersja: true },
           });
-          sendMailAsync({
-            to: top.dealer.email,
-            ...auctionEndedLeaderEmail(top.dealer.fullName, vehicleLabel(listing), num(top.amount) ?? 0, a.id),
+          const vehicle = vehicleLabel(listing);
+
+          await EventsService.log(a.id, {
+            type: 'ENDED',
+            message: top
+              ? `Aukcja zakończona — najwyższa oferta ${(num(top.amount) ?? 0).toLocaleString('pl-PL')} zł`
+              : 'Aukcja zakończona — brak ofert',
           });
+
+          await NotificationsService.notifyMany(staff, {
+            type: 'AUCTION_ENDED',
+            title: 'Aukcja zakończona',
+            body: top ? `„${vehicle}" — do rozstrzygnięcia` : `„${vehicle}" — zakończona, brak ofert`,
+            auctionId: a.id,
+          });
+
+          if (top?.dealer) {
+            await NotificationsService.notify(top.dealerId, {
+              type: 'AUCTION_ENDED',
+              title: 'Aukcja zakończona',
+              body: `Aukcja „${vehicle}" zakończona — prowadzisz. Czekaj na decyzję importera.`,
+              auctionId: a.id,
+            });
+            if (top.dealer.email && isEmailConfigured()) {
+              sendMailAsync({
+                to: top.dealer.email,
+                ...auctionEndedLeaderEmail(top.dealer.fullName, vehicle, num(top.amount) ?? 0, a.id),
+              });
+            }
+          }
+        } catch {
+          /* powiadomienia pomocnicze */
         }
       }
     }

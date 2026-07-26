@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, use } from 'react';
+import React, { useState, use, useEffect, useRef } from 'react';
 import useSWR from 'swr';
 import { useRouter } from 'next/navigation';
 import {
@@ -15,6 +15,8 @@ import Gallery from '@/components/Gallery';
 import VehicleSpecs from '@/components/VehicleSpecs';
 import EquipmentView from '@/components/EquipmentView';
 import DamagesView from '@/components/DamagesView';
+import AttachmentsView from '@/components/AttachmentsView';
+import AuctionHistoryTimeline from '@/components/AuctionHistoryTimeline';
 import Countdown from '@/components/Countdown';
 
 const { Title, Text } = Typography;
@@ -24,8 +26,20 @@ export default function DealerAuctionDetail({ params }: { params: Promise<{ id: 
   const router = useRouter();
   const { message } = App.useApp();
   const { data, error, isLoading, mutate } = useSWR(`/auctions/${id}/view`, fetcher, { refreshInterval: 10000 });
+  const { data: history } = useSWR(`/auctions/${id}/public-history`, fetcher, { refreshInterval: 15000 });
   const [amount, setAmount] = useState<number | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  // Flash, gdy pojawi się nowa (wyższa) najwyższa oferta
+  const [flashSeq, setFlashSeq] = useState(0);
+  const prevHighest = useRef<number | null>(null);
+  useEffect(() => {
+    const hi = data?.currentHighest ?? null;
+    if (prevHighest.current !== null && hi !== null && hi > prevHighest.current) {
+      setFlashSeq((s) => s + 1);
+    }
+    prevHighest.current = hi;
+  }, [data?.currentHighest]);
 
   if (isLoading) return <Spin size="large" style={{ display: 'block', margin: '80px auto' }} />;
   if (error) return <Alert type="error" message="Nie udało się pobrać aukcji" />;
@@ -86,12 +100,14 @@ export default function DealerAuctionDetail({ params }: { params: Promise<{ id: 
               />
             ) : (
               <>
-                <Statistic
-                  title={<span><FireOutlined /> Aktualnie najwyższa oferta</span>}
-                  value={a.currentHighest ?? 0}
-                  formatter={(v) => (a.currentHighest ? formatPLN(Number(v)) : 'brak ofert')}
-                  valueStyle={{ color: '#0a84ff', fontSize: 30 }}
-                />
+                <div key={flashSeq} className={flashSeq ? 'flash-pulse' : ''} style={{ padding: 4, margin: -4 }}>
+                  <Statistic
+                    title={<span><FireOutlined /> Aktualnie najwyższa oferta</span>}
+                    value={a.currentHighest ?? 0}
+                    formatter={(v) => (a.currentHighest ? formatPLN(Number(v)) : 'brak ofert')}
+                    valueStyle={{ color: '#0a84ff', fontSize: 30 }}
+                  />
+                </div>
 
                 <div style={{ marginTop: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <Text type="secondary"><ClockCircleOutlined /> Pozostało</Text>
@@ -165,6 +181,12 @@ export default function DealerAuctionDetail({ params }: { params: Promise<{ id: 
             },
             ...((a.listing.damages || []).length > 0
               ? [{ key: 'damages', label: `Szkody (${a.listing.damages.length})`, children: <DamagesView damages={a.listing.damages} /> }]
+              : []),
+            ...((a.listing.attachments || []).length > 0
+              ? [{ key: 'attachments', label: `Załączniki (${a.listing.attachments.length})`, children: <AttachmentsView attachments={a.listing.attachments} /> }]
+              : []),
+            ...((history || []).length > 0
+              ? [{ key: 'history', label: 'Historia', children: <AuctionHistoryTimeline events={history} /> }]
               : []),
             ...(a.listing.opis
               ? [{ key: 'opis', label: 'Opis', children: <Descriptions column={1}><Descriptions.Item>{a.listing.opis}</Descriptions.Item></Descriptions> }]

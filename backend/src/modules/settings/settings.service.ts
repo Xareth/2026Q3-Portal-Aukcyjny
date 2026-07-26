@@ -16,14 +16,20 @@ import { brandingDir, brandingUrl } from '../../core/utils/uploads.js';
 const PUBLIC_KEYS = ['portalName', 'contactPhone', 'contactEmail', 'contactPersonName', 'helpText', 'logoUrl', 'faviconUrl'];
 // Klucze SMTP — tylko admin; smtpPass nigdy nie wraca
 const SMTP_TEXT_KEYS = ['smtpHost', 'smtpPort', 'smtpSecure', 'smtpUser', 'smtpFrom'];
-// Klucze edytowalne tekstowo w brandingu (logo/favicon przez upload)
-const TEXT_KEYS = ['portalName', 'contactPhone', 'contactEmail', 'contactPersonName', 'helpText'];
+// Integracja e-mail przez Wzór API (Amazon SES) — rozwiązanie tymczasowe.
+// wzorApiToken jest wrażliwy (nigdy nie wraca) — jak smtpPass.
+const WZORAPI_TEXT_KEYS = ['emailProvider', 'wzorApiUrl'];
+// Klucze edytowalne tekstowo w brandingu (logo/favicon przez upload).
+// `regulamin` edytuje admin, ale odczyt idzie osobnym, lekkim endpointem
+// (nie w brandingu, bo treść bywa długa).
+const TEXT_KEYS = ['portalName', 'contactPhone', 'contactEmail', 'contactPersonName', 'helpText', 'regulamin'];
 
 const DEFAULTS: Record<string, string> = {
   portalName: 'Portal Aukcyjny',
   contactPhone: '', contactEmail: '', contactPersonName: '', helpText: '',
-  logoUrl: '', faviconUrl: '',
+  logoUrl: '', faviconUrl: '', regulamin: '',
   smtpHost: '', smtpPort: '587', smtpSecure: 'false', smtpUser: '', smtpPass: '', smtpFrom: '',
+  emailProvider: 'smtp', wzorApiUrl: '', wzorApiToken: '',
 };
 
 const ALLOWED_IMAGE = ['image/png', 'image/jpeg', 'image/webp', 'image/svg+xml', 'image/x-icon', 'image/vnd.microsoft.icon'];
@@ -45,14 +51,47 @@ export const SettingsService = {
     return pick(await readAll(), PUBLIC_KEYS);
   },
 
+  /** Regulamin — treść + data ostatniej aktualizacji (osobno, bo bywa długi). */
+  async getRegulamin() {
+    const row = await prisma.appSetting.findUnique({ where: { key: 'regulamin' } });
+    return { regulamin: row?.value ?? '', updatedAt: row?.updatedAt ?? null };
+  },
+
   /** Widok admina — branding + SMTP, ale BEZ hasła (zamiast niego flaga smtpPassSet). */
   async getAdmin() {
     const map = await readAll();
     return {
-      ...pick(map, [...PUBLIC_KEYS, ...SMTP_TEXT_KEYS]),
+      ...pick(map, [...PUBLIC_KEYS, ...SMTP_TEXT_KEYS, ...WZORAPI_TEXT_KEYS]),
       smtpPassSet: !!map.smtpPass || !!process.env.SMTP_PASS,
       smtpFromEnv: !map.smtpHost && !!process.env.SMTP_HOST, // czy konfiguracja pochodzi z env
+      wzorApiTokenSet: !!map.wzorApiToken,
     };
+  },
+
+  /** Konfiguracja dostawcy e-mail (SMTP lub Wzór API/SES) — do użytku mailera. */
+  async getEmailProviderConfig() {
+    const map = await readAll();
+    return {
+      provider: map.emailProvider || 'smtp',
+      wzorApiUrl: map.wzorApiUrl || '',
+      wzorApiToken: map.wzorApiToken || '',
+    };
+  },
+
+  /** Zapis integracji e-mail przez Wzór API. Token aktualizowany tylko gdy podany. */
+  async updateWzorApi(values: Record<string, string | undefined>) {
+    const ops = [];
+    for (const key of WZORAPI_TEXT_KEYS) {
+      if (values[key] !== undefined) {
+        const value = values[key] ?? '';
+        ops.push(prisma.appSetting.upsert({ where: { key }, update: { value }, create: { key, value } }));
+      }
+    }
+    if (values.wzorApiToken) {
+      ops.push(prisma.appSetting.upsert({ where: { key: 'wzorApiToken' }, update: { value: values.wzorApiToken }, create: { key: 'wzorApiToken', value: values.wzorApiToken } }));
+    }
+    if (ops.length) await prisma.$transaction(ops);
+    return this.getAdmin();
   },
 
   /** Pełna konfiguracja SMTP (z hasłem) — TYLKO do użytku wewnętrznego (mailer). */

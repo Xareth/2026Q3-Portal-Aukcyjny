@@ -58,8 +58,61 @@ model User {
   auctionsAwarded Auction[] @relation("AuctionAwardedBy")
   passwordTokens  PasswordToken[]
   apiKeys         ApiKey[]
+  notifications   Notification[]
 
   @@index([role])
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// POWIADOMIENIA (wewnątrzaplikacyjne — dzwonek w panelu)
+// ─────────────────────────────────────────────────────────────────────────────
+
+// Powiadomienie skierowane do konkretnego użytkownika (importer/dealer).
+// Typy: BID_PLACED (dealer podbił — dla importera), OUTBID (przebito ofertę — dla dealera),
+//       AUCTION_ENDED, AUCTION_WON, AUCTION_LOST, AUCTION_CANCELLED, AUCTION_RELISTED.
+model Notification {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      String
+  title     String
+  body      String
+  auctionId String? // cel kliknięcia (przejście do aukcji)
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([userId, isRead])
+  @@index([userId, createdAt])
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// WNIOSKI O REJESTRACJĘ (samodzielna rejestracja dealera → akceptacja admina)
+// ─────────────────────────────────────────────────────────────────────────────
+
+enum RegistrationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+// Wniosek złożony przez potencjalnego dealera. Admin akceptuje (tworzy konto
+// + wysyła zaproszenie) lub odrzuca.
+model RegistrationRequest {
+  id            String             @id @default(uuid())
+  email         String
+  fullName      String
+  companyName   String?
+  nip           String?
+  phone         String?
+  message       String? // dodatkowa wiadomość od wnioskującego
+  status        RegistrationStatus @default(PENDING)
+  note          String? // notatka admina (np. powód odrzucenia)
+  reviewedById  String?
+  reviewedAt    DateTime?
+  createdUserId String? // id konta utworzonego po akceptacji
+  createdAt     DateTime           @default(now())
+
+  @@index([status, createdAt])
 }
 
 // Klucz API — dostęp programistyczny do API „w imieniu" konkretnego użytkownika
@@ -239,13 +292,34 @@ model Listing {
   updatedAt   DateTime @updatedAt
 
   // Relacje
-  photos    Photo[]
-  equipment ListingEquipment[]
-  damages   ListingDamage[]
-  auction   Auction?
+  photos      Photo[]
+  equipment   ListingEquipment[]
+  damages     ListingDamage[]
+  attachments ListingAttachment[]
+  auction     Auction?
 
   @@index([status])
   @@index([marka, model])
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// ZAŁĄCZNIKI OGŁOSZENIA (dokumenty: specyfikacja, dokumenty szkodowe, PDF-y...)
+// ─────────────────────────────────────────────────────────────────────────────
+
+// Plik dołączony do ogłoszenia, dostępny do pobrania/otwarcia także na aukcji.
+model ListingAttachment {
+  id           String   @id @default(uuid())
+  listingId    String
+  listing      Listing  @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  filename     String // nazwa pliku na dysku
+  originalName String // oryginalna nazwa (do wyświetlenia i pobrania)
+  url          String // publiczny URL (/uploads/attachments/...)
+  mimeType     String?
+  size         Int?
+  order        Int      @default(0)
+  createdAt    DateTime @default(now())
+
+  @@index([listingId, order])
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -427,10 +501,31 @@ model Auction {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  bids Bid[] @relation("AuctionBids")
+  bids   Bid[]          @relation("AuctionBids")
+  events AuctionEvent[]
 
   @@index([status])
   @@index([endAt])
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// HISTORIA AUKCJI (dziennik zdarzeń — przeglądanie „co się wydarzyło")
+// ─────────────────────────────────────────────────────────────────────────────
+
+// Zdarzenie w cyklu życia aukcji, prezentowane importerowi jako oś czasu.
+// Typy: CREATED, BID, EXTENDED, STARTED, ENDED, AWARDED, CANCELLED, RELISTED.
+model AuctionEvent {
+  id        String   @id @default(uuid())
+  auctionId String
+  auction   Auction  @relation(fields: [auctionId], references: [id], onDelete: Cascade)
+  type      String
+  message   String
+  amount    Decimal? @db.Decimal(12, 2) // kwota związana ze zdarzeniem (np. oferta)
+  actorId   String? // kto wywołał (dealer/importer); null = system
+  actorName String? // migawka nazwy w chwili zdarzenia
+  createdAt DateTime @default(now())
+
+  @@index([auctionId, createdAt])
 }
 
 model Bid {
