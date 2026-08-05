@@ -49,6 +49,8 @@ services:
       FRONTEND_URL: ${FRONTEND_URL}
       CORS_ORIGINS: ${CORS_ORIGINS:?required}
       SESSION_TTL: ${SESSION_TTL:-24h}
+      TRUSTED_PROXY_HOPS: ${TRUSTED_PROXY_HOPS:-1}
+      UPLOADS_REQUIRE_AUTH: ${UPLOADS_REQUIRE_AUTH:-true}
       ADMIN_EMAIL: ${ADMIN_EMAIL}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD}
       # SMTP opcjonalny (można też ustawić później w panelu admina)

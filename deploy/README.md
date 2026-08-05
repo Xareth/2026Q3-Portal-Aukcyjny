@@ -68,7 +68,25 @@ Backend **odmówi startu w produkcji**, jeśli w `deploy/prod/.env` brakuje:
 |---|---|---|
 | `SECRET_KEY` | min. 32 znaki | Brak cichego fallbacku na wartość z repozytorium — inaczej dało się podrobić token z rolą ADMIN. |
 | `CORS_ORIGINS` | adres frontu | Przy ciasteczku sesyjnym odbijanie dowolnego `Origin` wpuszczałoby żądania z obcych domen. |
-| `SESSION_TTL` | opcjonalna, domyślnie `24h` | Czas życia sesji. |
+| `SESSION_TTL` | opcjonalna, domyślnie `24h` | Czas życia sesji. Format `30m`/`12h`/`7d` — inny kończy się ostrzeżeniem i wartością domyślną. |
+| `TRUSTED_PROXY_HOPS` | opcjonalna, domyślnie `1` | Ile warstw proxy stoi przed backendem. Decyduje, który adres uznajemy za adres klienta. |
+| `UPLOADS_REQUIRE_AUTH` | opcjonalna, domyślnie `true` | Czy pliki ogłoszeń wymagają zalogowania. Wyłącznik awaryjny — patrz niżej. |
+
+### Zdjęcia i załączniki wymagają teraz sesji
+
+Pliki ogłoszeń (galeria, dokumenty szkodowe, załączniki) nie są już publiczne —
+wcześniej pobierał je każdy, kto znał adres, także z ogłoszeń w przygotowaniu.
+Logo i favicon pozostają publiczne, bo pokazujemy je na ekranie logowania.
+
+Przeglądarka wysyła ciasteczko sesji do `/uploads` tylko wtedy, gdy żądanie idzie
+na tę samą domenę co portal. W obu wariantach z tego repo tak właśnie jest.
+Gdyby jednak Wasze proxy kierowało `/uploads` inaczej i zdjęcia przestały się
+wyświetlać, jest wyłącznik awaryjny — nie wymaga przebudowy obrazu:
+
+```bash
+echo 'UPLOADS_REQUIRE_AUTH=false' >> deploy/prod/.env
+docker compose up -d backend
+```
 
 Sprawdź przed wdrożeniem:
 

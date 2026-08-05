@@ -149,7 +149,10 @@ await app.register(fastifyStatic, {
  * strona ogłoszenia ładuje kilkanaście plików i odpytywanie bazy przy każdym
  * obrazku byłoby kosztowne. Dane wrażliwe chroni pełne verifyAuth na trasach API.
  */
+const UPLOADS_WYMAGAJA_SESJI = process.env.UPLOADS_REQUIRE_AUTH !== 'false';
+
 app.addHook('onRequest', async (request, reply) => {
+  if (!UPLOADS_WYMAGAJA_SESJI) return;
   if (!request.url.startsWith('/uploads/')) return;
   if (request.url.startsWith('/uploads/branding/')) return;
 
