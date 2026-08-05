@@ -9,7 +9,7 @@ import AppShell from '@/components/AppShell';
 export default function PanelLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
-  const { token, user, hydrated, hydrate } = useAuthStore();
+  const { user, hydrated, hydrate } = useAuthStore();
 
   useEffect(() => {
     if (!hydrated) hydrate();
@@ -17,7 +17,7 @@ export default function PanelLayout({ children }: { children: React.ReactNode })
 
   useEffect(() => {
     if (!hydrated) return;
-    if (!token || !user) {
+    if (!user) {
       router.replace('/login');
       return;
     }
@@ -27,9 +27,9 @@ export default function PanelLayout({ children }: { children: React.ReactNode })
     } else if (user.role !== 'DEALER' && pathname.startsWith('/dealer')) {
       router.replace('/importer/aukcje');
     }
-  }, [hydrated, token, user, pathname, router]);
+  }, [hydrated, user, pathname, router]);
 
-  if (!hydrated || !token || !user) {
+  if (!hydrated || !user) {
     return (
       <div className="auth-bg">
         <Spin size="large" />

@@ -8,16 +8,24 @@ import {
   forgotPasswordSchema, setPasswordSchema, updateProfileSchema,
 } from './auth.schemas.js';
 import { verifyAuth } from '../../core/middlewares/auth.js';
+import { setAuthCookie, clearAuthCookie } from '../../core/auth/session.js';
 
 export const authRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
-  // Logowanie — zwraca JWT + dane użytkownika (z limitem prób)
+  // Logowanie — token trafia do ciasteczka httpOnly, nie do odpowiedzi (z limitem prób)
   app.post('/api/auth/login', {
     config: { rateLimit: { max: 10, timeWindow: '5 minutes' } },
   }, async (request, reply) => {
     const input = loginSchema.parse(request.body);
     const { payload, user } = await AuthService.login(input);
     const token = app.jwt.sign(payload as any);
-    return reply.send({ token, user });
+    setAuthCookie(reply, token);
+    return reply.send({ user });
+  });
+
+  // Wylogowanie — kasuje ciasteczko sesji po stronie serwera
+  app.post('/api/auth/logout', async (_request, reply) => {
+    clearAuthCookie(reply);
+    return reply.send({ ok: true });
   });
 
   // (Samodzielna rejestracja odbywa się teraz przez wniosek — moduł „registration",

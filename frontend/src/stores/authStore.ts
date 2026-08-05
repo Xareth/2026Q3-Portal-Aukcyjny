@@ -1,50 +1,48 @@
 /**
- * Opis: Globalny stan uwierzytelnienia (Zustand). Źródło prawdy dla JWT i danych użytkownika,
- * synchronizowane z localStorage.
+ * Opis: Globalny stan uwierzytelnienia (Zustand).
+ *
+ * Token sesji NIE jest przechowywany w przeglądarce — siedzi w ciasteczku httpOnly
+ * ustawianym przez backend i jest niedostępny dla JavaScriptu. Store trzyma wyłącznie
+ * dane profilu do wyświetlenia; źródłem prawdy o zalogowaniu jest `GET /auth/me`.
  */
 import { create } from 'zustand';
+import api from '@/lib/api';
 import type { AuthUserData } from '@/types';
 
 interface AuthState {
-  token: string | null;
   user: AuthUserData | null;
+  /** Czy sprawdzono już sesję po stronie serwera. */
   hydrated: boolean;
-  setAuth: (token: string, user: AuthUserData) => void;
+  setAuth: (user: AuthUserData) => void;
   setUser: (user: AuthUserData) => void;
-  logout: () => void;
-  hydrate: () => void;
+  logout: () => Promise<void>;
+  hydrate: () => Promise<void>;
 }
 
 export const useAuthStore = create<AuthState>((set) => ({
-  token: null,
   user: null,
   hydrated: false,
-  setAuth: (token, user) => {
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('portal_token', token);
-      localStorage.setItem('portal_user', JSON.stringify(user));
+
+  setAuth: (user) => set({ user, hydrated: true }),
+
+  setUser: (user) => set({ user }),
+
+  logout: async () => {
+    try {
+      await api.post('/auth/logout');
+    } catch {
+      // wylogowanie lokalne wykonujemy niezależnie od odpowiedzi serwera
     }
-    set({ token, user, hydrated: true });
+    set({ user: null, hydrated: true });
   },
-  setUser: (user) => {
-    if (typeof window !== 'undefined') localStorage.setItem('portal_user', JSON.stringify(user));
-    set({ user });
-  },
-  logout: () => {
-    if (typeof window !== 'undefined') {
-      localStorage.removeItem('portal_token');
-      localStorage.removeItem('portal_user');
+
+  /** Odtwarza sesję z ciasteczka — jedyny sposób sprawdzenia, czy użytkownik jest zalogowany. */
+  hydrate: async () => {
+    try {
+      const { data } = await api.get('/auth/me');
+      set({ user: data, hydrated: true });
+    } catch {
+      set({ user: null, hydrated: true });
     }
-    set({ token: null, user: null });
-  },
-  hydrate: () => {
-    if (typeof window === 'undefined') return;
-    const token = localStorage.getItem('portal_token');
-    const userRaw = localStorage.getItem('portal_user');
-    set({
-      token,
-      user: userRaw ? JSON.parse(userRaw) : null,
-      hydrated: true,
-    });
   },
 }));

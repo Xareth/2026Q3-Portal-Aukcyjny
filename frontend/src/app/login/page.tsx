@@ -21,8 +21,10 @@ export default function LoginPage() {
   const onFinish = async (values: { email: string; password: string }) => {
     setLoading(true);
     try {
+      // Token trafia do ciasteczka httpOnly ustawianego przez backend — w odpowiedzi
+      // przychodzą wyłącznie dane profilu do wyświetlenia.
       const { data } = await api.post('/auth/login', values);
-      setAuth(data.token, data.user);
+      setAuth(data.user);
       message.success('Zalogowano pomyślnie');
       router.replace(data.user.role === 'DEALER' ? '/dealer/aukcje' : '/importer/aukcje');
     } catch (e) {

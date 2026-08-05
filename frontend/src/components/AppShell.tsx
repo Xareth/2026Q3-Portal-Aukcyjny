@@ -5,7 +5,7 @@ import { Layout, Menu, Typography, Tag, Button, Dropdown, Avatar, Grid, Modal, D
 import {
   CarOutlined, AppstoreOutlined, TeamOutlined, MenuOutlined, SettingOutlined,
   DollarOutlined, LogoutOutlined, UserOutlined, TrophyOutlined, QuestionCircleOutlined,
-  PhoneOutlined, MailOutlined, ReadOutlined, FileTextOutlined,
+  PhoneOutlined, MailOutlined, ReadOutlined, FileTextOutlined, SafetyCertificateOutlined,
 } from '@ant-design/icons';
 import { usePathname, useRouter } from 'next/navigation';
 import { useAuthStore } from '@/stores/authStore';
@@ -79,8 +79,9 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const selected =
     leafKeys(items).filter((k) => pathname.startsWith(k)).sort((a, b) => b.length - a.length)[0] || pathname;
 
-  const handleLogout = () => {
-    logout();
+  const handleLogout = async () => {
+    // Ciasteczko sesji kasuje serwer — dopiero potem wracamy na ekran logowania.
+    await logout();
     router.replace('/login');
   };
 
@@ -93,6 +94,8 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 90 }}
         />
       )}
+      {/* Skip-link — pierwszy element w kolejności Tab, pozwala pominąć menu */}
+      <a href="#tresc-glowna" className="skip-link">Przejdź do treści</a>
       <Sider
         trigger={null}
         collapsible
@@ -117,18 +120,21 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             </>
           )}
         </div>
-        <Menu
-          theme="dark"
-          mode="inline"
-          selectedKeys={[selected]}
-          defaultOpenKeys={['slowniki']}
-          items={items}
-          onClick={({ key }) => {
-            if (!key.startsWith('/')) return;
-            router.push(key);
-            if (isMobile) setCollapsed(true);
-          }}
-        />
+        {/* Landmark nawigacji — pozwala czytnikom ekranu przeskoczyć wprost do menu */}
+        <nav aria-label="Menu główne">
+          <Menu
+            theme="dark"
+            mode="inline"
+            selectedKeys={[selected]}
+            defaultOpenKeys={['slowniki']}
+            items={items}
+            onClick={({ key }) => {
+              if (!key.startsWith('/')) return;
+              router.push(key);
+              if (isMobile) setCollapsed(true);
+            }}
+          />
+        </nav>
       </Sider>
       <Layout>
         <Header
@@ -158,6 +164,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                   { key: 'profil', icon: <UserOutlined />, label: 'Profil', onClick: () => router.push('/profil') },
                   { key: 'instrukcja', icon: <ReadOutlined />, label: 'Instrukcja', onClick: () => router.push('/pomoc') },
                   { key: 'regulamin', icon: <FileTextOutlined />, label: 'Regulamin', onClick: () => router.push('/regulamin') },
+                  { key: 'prywatnosc', icon: <SafetyCertificateOutlined />, label: 'Polityka prywatności', onClick: () => router.push('/polityka-prywatnosci') },
                   { type: 'divider' },
                   { key: 'logout', icon: <LogoutOutlined />, label: 'Wyloguj', onClick: handleLogout },
                 ],
@@ -173,7 +180,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             </Dropdown>
           </div>
         </Header>
-        <Content style={{ padding: 24, overflow: 'auto' }}>{children}</Content>
+        <Content id="tresc-glowna" tabIndex={-1} style={{ padding: 24, overflow: 'auto' }}>{children}</Content>
       </Layout>
 
       <Modal

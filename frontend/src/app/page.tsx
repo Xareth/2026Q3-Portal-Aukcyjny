@@ -7,19 +7,21 @@ import { useAuthStore } from '@/stores/authStore';
 
 export default function Home() {
   const router = useRouter();
-  const hydrate = useAuthStore((s) => s.hydrate);
+  const { user, hydrated, hydrate } = useAuthStore();
+
+  // Sesja żyje w ciasteczku httpOnly, więc o zalogowaniu decyduje odpowiedź serwera.
+  useEffect(() => {
+    if (!hydrated) hydrate();
+  }, [hydrated, hydrate]);
 
   useEffect(() => {
-    hydrate();
-    const token = typeof window !== 'undefined' ? localStorage.getItem('portal_token') : null;
-    const userRaw = typeof window !== 'undefined' ? localStorage.getItem('portal_user') : null;
-    if (!token || !userRaw) {
+    if (!hydrated) return;
+    if (!user) {
       router.replace('/login');
       return;
     }
-    const user = JSON.parse(userRaw);
     router.replace(user.role === 'DEALER' ? '/dealer/aukcje' : '/importer/aukcje');
-  }, [router, hydrate]);
+  }, [hydrated, user, router]);
 
   return (
     <div className="auth-bg">

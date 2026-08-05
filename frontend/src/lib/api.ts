@@ -1,25 +1,26 @@
 /**
- * Opis: Instancja Axios komunikująca się z API backendu. Dokleja token JWT z localStorage
- * i przy 401 wylogowuje użytkownika.
+ * Opis: Instancja Axios komunikująca się z API backendu.
+ *
+ * Uwierzytelnienie jedzie w ciasteczku httpOnly (`withCredentials`), więc token
+ * nie jest dostępny dla JavaScriptu i nie da się go wykraść przez XSS.
+ * Przy 401 użytkownik jest przekierowywany na stronę logowania.
  */
 import axios from 'axios';
 
 const api = axios.create({
   baseURL: process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4900/api',
+  withCredentials: true,
 });
 
-api.interceptors.request.use((config) => {
-  const token = typeof window !== 'undefined' ? localStorage.getItem('portal_token') : null;
-  if (token) config.headers.Authorization = `Bearer ${token}`;
-  return config;
-});
+/** Ścieżki, na których 401 jest normalną odpowiedzią, a nie wygaśnięciem sesji. */
+const SILENT_401 = ['/auth/me', '/auth/login', '/auth/logout'];
 
 api.interceptors.response.use(
   (res) => res,
   (error) => {
-    if (typeof window !== 'undefined' && error.response?.status === 401) {
-      localStorage.removeItem('portal_token');
-      localStorage.removeItem('portal_user');
+    const url: string = error.config?.url ?? '';
+    const isSilent = SILENT_401.some((p) => url.startsWith(p));
+    if (typeof window !== 'undefined' && error.response?.status === 401 && !isSilent) {
       if (!window.location.pathname.startsWith('/login')) {
         window.location.href = '/login';
       }
@@ -30,7 +31,11 @@ api.interceptors.response.use(
 
 /** Wyciąga czytelny komunikat błędu z odpowiedzi API. */
 export function apiError(error: any, fallback = 'Wystąpił błąd'): string {
-  return error?.response?.data?.error || error?.message || fallback;
+  const data = error?.response?.data;
+  // Błędy walidacji Zod przychodzą jako lista — pokazujemy pierwszy konkretny powód.
+  const firstIssue = data?.details?.[0]?.message;
+  if (data?.error && firstIssue) return `${data.error}: ${firstIssue}`;
+  return data?.error || firstIssue || error?.message || fallback;
 }
 
 export default api;
