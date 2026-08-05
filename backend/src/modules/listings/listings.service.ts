@@ -1,10 +1,12 @@
 /**
  * Opis: CRUD ogłoszeń pojazdów wraz z wartościami wyposażenia. Warstwa importera.
  */
+import fs from 'fs';
 import { prisma } from '../../core/database/client.js';
-import { NotFoundError, BadRequestError } from '../../core/exceptions/ApiError.js';
+import { NotFoundError, BadRequestError, ConflictError } from '../../core/exceptions/ApiError.js';
 import { effectiveStatus } from '../auctions/auctions.service.js';
 import { logAuctionChangeForListing } from '../../core/utils/auctionActivity.js';
+import { listingUploadDir, attachmentDir, damageUploadDir } from '../../core/utils/uploads.js';
 import type { CreateListingInput, UpdateListingInput } from './listings.schemas.js';
 
 type EquipmentValue = { fieldId: string; value: string };
@@ -234,6 +236,12 @@ export const ListingsService = {
   },
 
   async create(input: CreateListingInput, userId: string) {
+    // Schemat nie ma unikalnego indeksu na VIN (istniejące dane mogą zawierać
+    // duplikaty), więc pilnujemy tego tutaj: dwa ogłoszenia tego samego auta
+    // oznaczałyby dwie równoległe aukcje na jeden pojazd.
+    const duplikat = await prisma.listing.findFirst({ where: { vin: input.vin }, select: { id: true } });
+    if (duplikat) throw new ConflictError('Ogłoszenie z tym numerem VIN już istnieje.');
+
     const { equipment, vehicle } = splitInput(input);
     const listing = await prisma.listing.create({
       data: {
@@ -314,7 +322,18 @@ export const ListingsService = {
     if (existing.auction && existing.auction.bids.length > 0) {
       throw new BadRequestError('Nie można usunąć ogłoszenia z aukcją, która ma złożone oferty. Zarchiwizuj je zamiast usuwać.');
     }
+    // Rekordy znikają kaskadowo, ale pliki na dysku zostawały sierotami — nadal
+    // do pobrania po znanym URL-u. Kasujemy katalogi galerii, dokumentów szkodowych
+    // i załączników tego ogłoszenia.
+    const szkody = await prisma.listingDamage.findMany({ where: { listingId: id }, select: { id: true } });
     await prisma.listing.delete({ where: { id } });
+
+    for (const katalog of [listingUploadDir(id), attachmentDir(id)]) {
+      try { fs.rmSync(katalog, { recursive: true, force: true }); } catch { /* pliki są wtórne wobec bazy */ }
+    }
+    for (const d of szkody) {
+      try { fs.rmSync(damageUploadDir(d.id), { recursive: true, force: true }); } catch { /* jw. */ }
+    }
     return { ok: true };
   },
 };

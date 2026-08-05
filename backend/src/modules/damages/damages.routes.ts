@@ -6,10 +6,13 @@ import { z } from 'zod';
 import { DamagesService } from './damages.service.js';
 import { verifyAuth, requireImporter } from '../../core/middlewares/auth.js';
 import { BadRequestError } from '../../core/exceptions/ApiError.js';
+import { optionalPlainText, moneySchema } from '../../core/utils/validators.js';
 
 const damageSchema = z.object({
-  opis: z.string().nullable().optional(),
-  kwota: z.union([z.number(), z.string()]).nullable().optional(),
+  opis: optionalPlainText(2000, 'Opis szkody'),
+  // Wcześniej dowolny string/liczba leciały wprost do Decimal(12,2): ujemna kwota
+  // zaniżała sumę szkód pokazywaną dealerowi, a tekst wywracał zapis błędem bazy.
+  kwota: moneySchema.nullish(),
 });
 
 export const damagesRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {

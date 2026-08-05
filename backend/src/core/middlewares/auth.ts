@@ -70,7 +70,23 @@ export const verifyAuth = async (request: FastifyRequest, _reply: FastifyReply) 
   if (!payload || !payload.id || !payload.role) {
     throw new UnauthorizedError('Nieprawidłowy token.');
   }
-  request.authUser = payload;
+
+  // Rola i status konta czytane z bazy, nie z tokenu. Token żyje do 24 h, więc
+  // bez tego dezaktywacja konta i odebranie uprawnień działałyby dopiero po jego
+  // wygaśnięciu — zwolniony pracownik zachowywałby dostęp przez cały dzień.
+  const user = await prisma.user.findUnique({
+    where: { id: payload.id },
+    select: { id: true, email: true, role: true, fullName: true, isActive: true },
+  });
+  if (!user) throw new UnauthorizedError('Konto nie istnieje.');
+  if (!user.isActive) throw new UnauthorizedError('Konto jest nieaktywne.');
+
+  request.authUser = {
+    id: user.id,
+    email: user.email,
+    role: user.role,
+    fullName: user.fullName,
+  };
 };
 
 /** Wymaga, aby zalogowany użytkownik miał jedną z podanych ról. */

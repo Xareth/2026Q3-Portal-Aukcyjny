@@ -3,6 +3,8 @@
  * Uwaga bezpieczeństwa: hasło SMTP (smtpPass) NIGDY nie jest zwracane przez API ani przez
  * publiczny endpoint brandingu — tylko flaga smtpPassSet informuje, czy jest ustawione.
  */
+import fs from 'fs';
+import path from 'path';
 import type { MultipartFile } from '@fastify/multipart';
 import { prisma } from '../../core/database/client.js';
 import { brandingDir, brandingUrl } from '../../core/utils/uploads.js';
@@ -34,6 +36,14 @@ async function readAll(): Promise<Record<string, string>> {
   const map = { ...DEFAULTS };
   for (const r of rows) map[r.key] = r.value;
   return map;
+}
+
+/** Kasuje z dysku plik brandingu wskazywany przez dany klucz ustawień. */
+async function usunPlikBrandingu(key: string): Promise<void> {
+  const row = await prisma.appSetting.findUnique({ where: { key } });
+  const nazwa = row?.value ? path.basename(row.value) : '';
+  if (!nazwa) return;
+  try { fs.rmSync(path.join(brandingDir(), nazwa), { force: true }); } catch { /* plik wtórny wobec bazy */ }
 }
 
 function pick(map: Record<string, string>, keys: string[]) {
@@ -149,6 +159,8 @@ export const SettingsService = {
     const filename = saved.filename;
 
     const key = kind === 'logo' ? 'logoUrl' : 'faviconUrl';
+    // Podmiana logo zostawiała poprzedni plik na dysku na zawsze.
+    await usunPlikBrandingu(key);
     const url = brandingUrl(filename);
     await prisma.appSetting.upsert({ where: { key }, update: { value: url }, create: { key, value: url } });
     return this.getPublic();
@@ -156,6 +168,7 @@ export const SettingsService = {
 
   async clearBranding(kind: 'logo' | 'favicon') {
     const key = kind === 'logo' ? 'logoUrl' : 'faviconUrl';
+    await usunPlikBrandingu(key);
     await prisma.appSetting.upsert({ where: { key }, update: { value: '' }, create: { key, value: '' } });
     return this.getPublic();
   },

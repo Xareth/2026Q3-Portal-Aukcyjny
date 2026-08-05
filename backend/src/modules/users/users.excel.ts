@@ -5,6 +5,7 @@
 import ExcelJS from 'exceljs';
 import { BadRequestError } from '../../core/exceptions/ApiError.js';
 import { UsersService } from './users.service.js';
+import { createUserSchema } from './users.schemas.js';
 
 const HEADERS = [
   { header: 'E-mail', key: 'email', width: 32 },
@@ -26,7 +27,7 @@ export async function buildUsersTemplate(): Promise<Buffer> {
   head.font = { bold: true };
   head.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE8F0FE' } };
   head.alignment = { vertical: 'middle' };
-  ws.addRow({ email: 'jan@firma.pl', fullName: 'Jan Kowalski', role: 'DEALER', companyName: 'Auto-Salon Kowalski', nip: '1234567890', phone: '600100200' });
+  ws.addRow({ email: 'jan@firma.pl', fullName: 'Jan Kowalski', role: 'DEALER', companyName: 'Auto-Salon Kowalski', nip: '5260001246', phone: '600100200' });
   ws.addRow({ email: 'anna@firma.pl', fullName: 'Anna Nowak', role: 'DEALER', companyName: 'MotoNowak', nip: '9876543210', phone: '600300400' });
 
   const info = wb.addWorksheet('Instrukcja');
@@ -108,16 +109,25 @@ export async function importUsersFromBuffer(buffer: Buffer) {
     if (!role) role = 'DEALER';
     if (!ROLES.includes(role)) { errors.push({ row: i, email, reason: `Nieprawidłowa rola: ${role}` }); continue; }
 
+    // Ta sama walidacja co przy zakładaniu konta przez formularz. Bez niej arkusz
+    // był furtką omijającą wszystkie reguły pól (NIP, telefon, długości, znaczniki),
+    // a wynikowe konto nie dawało się potem zapisać w panelu.
+    const parsed = createUserSchema.safeParse({
+      email,
+      fullName,
+      role,
+      companyName: cellText(row, map!.companyName) || undefined,
+      nip: cellText(row, map!.nip) || undefined,
+      phone: cellText(row, map!.phone) || undefined,
+      sendInvite: true,
+    });
+    if (!parsed.success) {
+      errors.push({ row: i, email, reason: parsed.error.issues.map((x) => x.message).join('; ') });
+      continue;
+    }
+
     try {
-      const u: any = await UsersService.create({
-        email,
-        fullName,
-        role,
-        companyName: cellText(row, map!.companyName) || undefined,
-        nip: cellText(row, map!.nip) || undefined,
-        phone: cellText(row, map!.phone) || undefined,
-        sendInvite: true,
-      } as any);
+      const u: any = await UsersService.create(parsed.data as any);
       created.push({ email, fullName, role, emailed: !!u.invite?.emailed, link: u.invite?.link ?? null });
     } catch (e: any) {
       if (e?.statusCode === 409) skipped.push({ email, reason: 'Konto już istnieje' });

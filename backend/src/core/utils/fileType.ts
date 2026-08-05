@@ -201,11 +201,18 @@ export async function saveValidatedUpload(
   fs.mkdirSync(dir, { recursive: true });
   const tmpPath = path.join(dir, `.tmp-${randomUUID()}`);
 
-  await pipeline(file.file, fs.createWriteStream(tmpPath));
+  // Przerwane połączenie w trakcie przesyłania zostawiało plik tymczasowy na dysku
+  // na zawsze — nic go potem nie sprzątało.
+  try {
+    await pipeline(file.file, fs.createWriteStream(tmpPath));
+  } catch (err) {
+    await fs.promises.unlink(tmpPath).catch(() => {});
+    throw err;
+  }
 
   // @fastify/multipart sygnalizuje przekroczenie limitu rozmiaru na strumieniu
   if ((file.file as any).truncated) {
-    fs.unlinkSync(tmpPath);
+    await fs.promises.unlink(tmpPath).catch(() => {});
     throw new BadRequestError('Plik jest za duży (limit 25 MB).');
   }
 

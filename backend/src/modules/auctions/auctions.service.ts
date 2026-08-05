@@ -68,7 +68,7 @@ const listingCardForImporter = {
 } as const;
 
 /** VIN skrócony do ostatnich 6 znaków — pozwala rozróżnić egzemplarz, nie identyfikując go. */
-function maskVin(vin?: string | null): string | null {
+export function maskVin(vin?: string | null): string | null {
   if (!vin) return null;
   return vin.length <= 6 ? vin : `${'•'.repeat(vin.length - 6)}${vin.slice(-6)}`;
 }
@@ -141,8 +141,18 @@ export const AuctionsService = {
     if (['AWARDED', 'CANCELLED'].includes(auction.status)) {
       throw new BadRequestError('Nie można edytować rozstrzygniętej lub anulowanej aukcji.');
     }
-    if (input.startAt && input.endAt && input.endAt <= input.startAt) {
+    // Porównujemy wartości DOCELOWE (nowe albo dotychczasowe), a nie tylko te,
+    // które akurat przyszły w żądaniu — inaczej wysłanie samego endAt pozwalało
+    // ustawić zakończenie przed startem.
+    const docelowyStart = input.startAt ?? auction.startAt;
+    const docelowyKoniec = input.endAt ?? auction.endAt;
+    if (docelowyStart && docelowyKoniec && docelowyKoniec <= docelowyStart) {
       throw new BadRequestError('Zakończenie musi być późniejsze niż start.');
+    }
+    // Zakończona aukcja z datą przesuniętą w przyszłość zostawała w statusie ENDED
+    // i cicho nie przyjmowała ofert mimo komunikatu o powodzeniu.
+    if (auction.status === 'ENDED' && docelowyKoniec && docelowyKoniec > new Date()) {
+      throw new BadRequestError('Aukcja jest zakończona — aby wznowić licytację, użyj „wystaw ponownie".');
     }
     return prisma.auction.update({
       where: { id },
@@ -159,11 +169,22 @@ export const AuctionsService = {
   async start(id: string) {
     const auction = await prisma.auction.findUnique({ where: { id } });
     if (!auction) throw new NotFoundError('Nie znaleziono aukcji.');
+    // Bez tej straży „uruchom" wskrzeszało aukcję anulowaną albo rozstrzygniętą,
+    // zostawiając w niej dawnego zwycięzcę (awardedBidId) i pozwalając rozstrzygnąć ją drugi raz.
+    if (auction.status === 'AWARDED') {
+      throw new BadRequestError('Aukcja jest rozstrzygnięta — użyj „wystaw ponownie", aby rozpocząć nowy cykl.');
+    }
+    if (auction.status === 'CANCELLED') {
+      throw new BadRequestError('Aukcja jest anulowana — użyj „wystaw ponownie", aby rozpocząć nowy cykl.');
+    }
+    if (auction.status === 'ACTIVE') throw new BadRequestError('Aukcja już trwa.');
     if (!auction.startAt || !auction.endAt) throw new BadRequestError('Ustaw datę startu i zakończenia przed uruchomieniem.');
     const now = new Date();
     if (auction.endAt <= now) throw new BadRequestError('Data zakończenia już minęła.');
     const status = auction.startAt <= now ? 'ACTIVE' : 'SCHEDULED';
-    return prisma.auction.update({ where: { id }, data: { status } });
+    const updated = await prisma.auction.update({ where: { id }, data: { status } });
+    await EventsService.log(id, { type: 'STARTED', message: 'Aukcja rozpoczęta' });
+    return updated;
   },
 
   async cancel(id: string) {
@@ -262,10 +283,14 @@ export const AuctionsService = {
     }
 
     // Ten sam czas trwania co poprzednio (domyślnie 7 dni)
-    const durationMs =
+    const TYDZIEN_MS = 7 * 24 * 60 * 60 * 1000;
+    const poprzedniCzas =
       auction.startAt && auction.endAt
         ? auction.endAt.getTime() - auction.startAt.getTime()
-        : 7 * 24 * 60 * 60 * 1000;
+        : TYDZIEN_MS;
+    // Poprzedni cykl mógł mieć zerowy lub ujemny czas trwania (daty poprawiane
+    // ręcznie). Przepisanie go dałoby aukcję zakończoną w chwili wystawienia.
+    const durationMs = poprzedniCzas >= 60_000 ? poprzedniCzas : TYDZIEN_MS;
     const now = new Date();
     const newEnd = new Date(now.getTime() + durationMs);
 
@@ -456,6 +481,17 @@ export const AuctionsService = {
       orderBy: { amount: 'desc' },
     });
     const myBidsCount = await prisma.bid.count({ where: { auctionId: id, dealerId } });
+
+    /**
+     * Widoczność. Dealer ma prawo zobaczyć aukcję trwającą (jest na jego liście)
+     * albo taką, w której sam brał udział — do wglądu w wynik. Aukcje w
+     * przygotowaniu (DRAFT), zaplanowane i anulowane bez jego udziału nie są dla
+     * niego, mimo że identyfikator mógł poznać wcześniej. Zwracamy 404, żeby nie
+     * potwierdzać istnienia zasobu.
+     */
+    if (eff !== 'ACTIVE' && myBidsCount === 0) {
+      throw new NotFoundError('Nie znaleziono aukcji.');
+    }
     const currentHighest = top ? num(top.amount) : null;
     const min = num(auction.minPostapienie) ?? DEFAULT_STEP;
     const minNextBid = nextBidThreshold(num(auction.cenaWywolawcza), min, currentHighest);

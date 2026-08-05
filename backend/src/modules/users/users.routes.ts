@@ -3,7 +3,7 @@
  */
 import type { FastifyInstance, FastifyPluginAsync } from 'fastify';
 import { UsersService } from './users.service.js';
-import { createUserSchema, updateUserSchema, resetPasswordSchema } from './users.schemas.js';
+import { createUserSchema, updateUserSchema, resetPasswordSchema, roleEnum } from './users.schemas.js';
 import { buildUsersTemplate, importUsersFromBuffer } from './users.excel.js';
 import { verifyAuth, requireImporter, requireAdmin } from '../../core/middlewares/auth.js';
 import { BadRequestError } from '../../core/exceptions/ApiError.js';
@@ -11,7 +11,10 @@ import { BadRequestError } from '../../core/exceptions/ApiError.js';
 export const usersRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
   app.get('/api/users', { preHandler: [verifyAuth, requireImporter] }, async (request) => {
     const { role } = request.query as { role?: string };
-    return UsersService.list(role);
+    // Nieznana wartość trafiała wprost do Prismy jako enum i kończyła się 500.
+    const parsed = role ? roleEnum.safeParse(role) : null;
+    if (parsed && !parsed.success) throw new BadRequestError('Nieznana rola.');
+    return UsersService.list(parsed?.data);
   });
 
   // Pobierz szablon Excel do wypełnienia (admin)

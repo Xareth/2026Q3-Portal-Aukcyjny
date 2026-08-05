@@ -7,13 +7,19 @@ import { SettingsService } from './settings.service.js';
 import { verifyAuth, requireAdmin } from '../../core/middlewares/auth.js';
 import { BadRequestError } from '../../core/exceptions/ApiError.js';
 import { reloadEmailConfig, isEmailConfigured, sendMail } from '../../core/email/mailer.js';
+import { optionalPlainText, optionalPhoneSchema } from '../../core/utils/validators.js';
 
+// Wszystkie te wartości są publikowane na trasie bez logowania (/api/settings/public)
+// i renderowane na ekranie logowania, więc walidujemy format i nie wpuszczamy znaczników.
 const brandingSchema = z.object({
-  portalName: z.string().max(120).optional(),
-  contactPhone: z.string().max(60).optional(),
-  contactEmail: z.string().max(160).optional(),
-  contactPersonName: z.string().max(120).optional(),
-  helpText: z.string().max(4000).optional(),
+  portalName: optionalPlainText(120, 'Nazwa portalu'),
+  contactPhone: optionalPhoneSchema,
+  contactEmail: z.string().trim().max(160).refine(
+    (v) => v === '' || /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v),
+    'Nieprawidłowy adres e-mail',
+  ).optional(),
+  contactPersonName: optionalPlainText(120, 'Osoba kontaktowa'),
+  helpText: optionalPlainText(4000, 'Tekst pomocy'),
   regulamin: z.string().max(100000).optional(),
   politykaPrywatnosci: z.string().max(100000).optional(),
 });

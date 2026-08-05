@@ -10,7 +10,11 @@ export const notificationsRoutes: FastifyPluginAsync = async (app: FastifyInstan
   // Lista powiadomień bieżącego użytkownika + licznik nieprzeczytanych
   app.get('/api/notifications', { preHandler: [verifyAuth] }, async (request) => {
     const { limit } = request.query as { limit?: string };
-    return NotificationsService.list(request.authUser!.id, limit ? Math.min(parseInt(limit) || 30, 100) : 30);
+    // parseInt('-1') dawał ujemne `take`, a Prisma zwracała wtedy NAJSTARSZE
+    // powiadomienia zamiast najnowszych.
+    const parsed = limit ? parseInt(limit, 10) : 30;
+    const bezpieczny = Number.isFinite(parsed) ? Math.min(Math.max(parsed, 1), 100) : 30;
+    return NotificationsService.list(request.authUser!.id, bezpieczny);
   });
 
   // Oznacz pojedyncze jako przeczytane

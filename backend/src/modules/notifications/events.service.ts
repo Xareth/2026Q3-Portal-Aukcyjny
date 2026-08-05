@@ -8,6 +8,22 @@ function num(d: any): number | null {
   return typeof d === 'number' ? d : Number(d.toString());
 }
 
+/**
+ * Typy zdarzeń widoczne dla dealera. Celowo BEZ: BID (ujawnia licytujących),
+ * AWARDED i ENDED (zawierają kwotę i nazwę zwycięzcy), LISTING_EDIT (zawiera
+ * nazwy zmienionych pól i nazwy plików załączników).
+ */
+const PUBLICZNE_TYPY = ['CREATED', 'STARTED', 'EXTENDED', 'RELISTED', 'CANCELLED'] as const;
+
+/** Treść pokazywana dealerowi — generowana tutaj, nie brana z zapisu dla importera. */
+const KOMUNIKAT_PUBLICZNY: Record<string, string> = {
+  CREATED: 'Aukcja utworzona',
+  STARTED: 'Aukcja rozpoczęta',
+  EXTENDED: 'Aukcja przedłużona (oferta w końcówce)',
+  RELISTED: 'Aukcja wystawiona ponownie',
+  CANCELLED: 'Aukcja anulowana',
+};
+
 type EventPayload = {
   type: string;
   message: string;
@@ -52,20 +68,23 @@ export const EventsService = {
   },
 
   /**
-   * Historia publiczna (dla dealera) — bez pojedynczych ofert (BID), które
-   * ujawniałyby innych licytujących, i bez `actorName`, które ujawniałoby
-   * zewnętrznym dealerom personalia pracowników importera. Pokazuje zmiany
-   * ogłoszenia i zdarzenia cyklu życia aukcji.
+   * Historia publiczna (dla dealera).
+   *
+   * Whitelista typów, nie blacklista. Wcześniejsze `type != 'BID'` dawało złudne
+   * poczucie ochrony: kwoty i nazwa firmy zwycięzcy były wklejone w `message`
+   * zdarzeń AWARDED i ENDED, a nazwy plików — w LISTING_EDIT. Publikujemy więc
+   * wyłącznie zdarzenia cyklu życia aukcji i to z komunikatem generowanym tutaj,
+   * a nie z treścią zapisaną dla importera.
    */
   async listForAuctionPublic(auctionId: string) {
     const events = await prisma.auctionEvent.findMany({
-      where: { auctionId, type: { not: 'BID' } },
+      where: { auctionId, type: { in: [...PUBLICZNE_TYPY] } },
       orderBy: { createdAt: 'desc' },
     });
     return events.map((e) => ({
       id: e.id,
       type: e.type,
-      message: e.message,
+      message: KOMUNIKAT_PUBLICZNY[e.type] ?? 'Zmiana w aukcji',
       createdAt: e.createdAt,
     }));
   },

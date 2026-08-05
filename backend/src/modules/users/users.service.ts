@@ -77,6 +77,20 @@ export const UsersService = {
   async update(id: string, input: UpdateUserInput) {
     const user = await prisma.user.findUnique({ where: { id } });
     if (!user) throw new NotFoundError('Nie znaleziono użytkownika.');
+
+    // Portal bez aktywnego administratora nie da się już odzyskać przez interfejs:
+    // nie ma komu przywrócić roli ani odblokować konta.
+    const odbieraAdmina = user.role === 'ADMIN'
+      && ((input.role !== undefined && input.role !== 'ADMIN') || input.isActive === false);
+    if (odbieraAdmina) {
+      const innych = await prisma.user.count({
+        where: { role: 'ADMIN', isActive: true, id: { not: id } },
+      });
+      if (innych === 0) {
+        throw new BadRequestError('To jedyne aktywne konto administratora — najpierw nadaj rolę administratora komuś innemu.');
+      }
+    }
+
     const updated = await prisma.user.update({ where: { id }, data: input });
     return publicUser(updated);
   },

@@ -15,7 +15,7 @@ import cookie from '@fastify/cookie';
 import multipart from '@fastify/multipart';
 import fastifyStatic from '@fastify/static';
 import rateLimit from '@fastify/rate-limit';
-import { AUTH_COOKIE, SESSION_TTL } from './core/auth/session.js';
+import { AUTH_COOKIE, SESSION_TTL_S, SESSION_TTL_POPRAWNY } from './core/auth/session.js';
 import { safeContentType } from './core/utils/fileType.js';
 import { Prisma } from '@prisma/client';
 import { logger } from './core/logger/pino.js';
@@ -41,7 +41,12 @@ if (IS_PRODUCTION && (!SECRET_KEY || SECRET_KEY.length < 32)) {
   process.exit(1);
 }
 
-const app = Fastify({ logger: false, trustProxy: true });
+// Liczba zaufanych warstw proxy przed backendem. `true` ufałoby KAŻDEMU hopowi:
+// request.ip brałby wtedy wartość wprost z nagłówka X-Forwarded-For podanego przez
+// klienta. Domyślnie jeden hop — tyle, ile jest w tym wdrożeniu (Caddy/nginx).
+const TRUSTED_PROXY_HOPS = Number(process.env.TRUSTED_PROXY_HOPS ?? 1);
+
+const app = Fastify({ logger: false, trustProxy: TRUSTED_PROXY_HOPS });
 
 // Katalog na przesłane pliki (galerie)
 const STORAGE_DIR = path.resolve(process.env.STORAGE_DIR || './storage');
@@ -66,14 +71,38 @@ await app.register(cookie);
 
 await app.register(jwt, {
   secret: SECRET_KEY || 'portal-aukcyjny-dev-secret',
-  sign: { expiresIn: SESSION_TTL },
+  sign: { expiresIn: SESSION_TTL_S },
   // Token odczytywany z ciasteczka httpOnly; nagłówek Authorization nadal działa
   // (klucze API i integracje serwer-serwer).
   cookie: { cookieName: AUTH_COOKIE, signed: false },
 });
 
-// Rate-limit — aktywny tylko na trasach z config.rateLimit (np. logowanie, reset hasła)
-await app.register(rateLimit, { global: false });
+/**
+ * Rate-limit — aktywny tylko na trasach z config.rateLimit (logowanie, reset hasła,
+ * rejestracja).
+ *
+ * Klucz to ADRES E-MAIL, a nie adres IP. Powód: nawet przy poprawnie ustawionym
+ * trustProxy adres jest w praktyce tani do zmiany (pula IP, sieć mobilna), więc
+ * limit per-IP nie powstrzymuje zgadywania hasła do konkretnego konta — atakujący
+ * rozkłada próby na wiele adresów i limit nigdy nie zadziała. Limit per-konto
+ * ogranicza dokładnie to, co trzeba: liczbę prób na jedno konto w oknie czasu,
+ * niezależnie od tego, skąd nadchodzą.
+ *
+ * Świadomy kompromis: ktoś może celowo wyczerpać limit cudzego konta i opóźnić mu
+ * logowanie o okno czasowe. To zwykłe spowolnienie, nie trwała blokada — i cena
+ * znacznie niższa niż nieograniczone zgadywanie haseł.
+ */
+await app.register(rateLimit, {
+  global: false,
+  // Domyślnie limit działa w fazie `onRequest`, czyli PRZED sparsowaniem ciała —
+  // `request.body` byłoby wtedy puste i klucz spadałby z powrotem na adres IP.
+  hook: 'preHandler',
+  keyGenerator(request) {
+    const body = request.body as { email?: unknown } | undefined;
+    const email = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
+    return email ? `konto:${email}` : `ip:${request.ip}`;
+  },
+});
 
 await app.register(multipart, {
   limits: { fileSize: 25 * 1024 * 1024, files: 30 }, // 25 MB / plik, do 30 plików
@@ -94,11 +123,47 @@ await app.register(fastifyStatic, {
   index: false,
   dotfiles: 'deny',
   setHeaders(res, filePath) {
-    res.setHeader('Content-Type', safeContentType(filePath));
+    const typ = safeContentType(filePath);
+    res.setHeader('Content-Type', typ);
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Content-Disposition', `attachment; filename="${path.basename(filePath)}"`);
+    // Rastrowe obrazy podajemy `inline` — są nieszkodliwe (typ pochodzi z rozszerzenia
+    // nadanego przez serwer na podstawie zawartości), a `attachment` zamieniał
+    // „otwórz zdjęcie w nowej karcie" w pobieranie pliku o nazwie UUID.
+    // Wszystko inne — w tym SVG i dokumenty — nadal jako `attachment`, żeby wejście
+    // na URL nigdy nie uruchomiło aktywnej treści na zaufanej domenie.
+    const inline = typ.startsWith('image/') && typ !== 'image/svg+xml';
+    res.setHeader('Content-Disposition', inline ? 'inline' : `attachment; filename="${path.basename(filePath)}"`);
     res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
   },
+});
+
+/**
+ * Kontrola dostępu do przesłanych plików.
+ *
+ * Galeria, dokumenty szkodowe i załączniki należą do ogłoszeń — także tych w
+ * statusie szkicu — więc nie mogą być publiczne. Wymagamy ważnej sesji.
+ * Wyjątkiem jest branding (logo, favicon), pokazywany na ekranie logowania,
+ * zanim ktokolwiek się uwierzytelni.
+ *
+ * Świadomie sprawdzamy wyłącznie podpis tokenu, bez zapytania do bazy: jedna
+ * strona ogłoszenia ładuje kilkanaście plików i odpytywanie bazy przy każdym
+ * obrazku byłoby kosztowne. Dane wrażliwe chroni pełne verifyAuth na trasach API.
+ */
+app.addHook('onRequest', async (request, reply) => {
+  if (!request.url.startsWith('/uploads/')) return;
+  if (request.url.startsWith('/uploads/branding/')) return;
+
+  const naglowek = request.headers['x-api-key'];
+  const authz = request.headers.authorization;
+  const maKluczApi = typeof naglowek === 'string'
+    || (typeof authz === 'string' && authz.startsWith('Bearer pak_'));
+  if (maKluczApi) return; // klucze API weryfikuje verifyAuth na trasach API
+
+  try {
+    await (request as any).jwtVerify();
+  } catch {
+    return reply.status(401).send({ error: 'Wymagane zalogowanie.' });
+  }
 });
 
 // Logowanie zapytań
@@ -172,7 +237,9 @@ await registerModules(app);
 
 /** Tworzy pierwsze konto administratora z ADMIN_EMAIL/ADMIN_PASSWORD, jeśli brak admina. */
 async function ensureBootstrapAdmin() {
-  const email = process.env.ADMIN_EMAIL;
+  // Logowanie normalizuje e-mail do małych liter, więc konto musi powstać tak samo —
+  // inaczej ADMIN_EMAIL zapisany z wielkiej litery byłby nie do zalogowania.
+  const email = process.env.ADMIN_EMAIL?.trim().toLowerCase();
   const password = process.env.ADMIN_PASSWORD;
   if (!email || !password) return;
   const existing = await prisma.user.findFirst({ where: { role: 'ADMIN' } });
@@ -188,6 +255,9 @@ export { app };
 const start = async () => {
   if (process.env.NODE_ENV === 'test') return;
   try {
+    if (!SESSION_TTL_POPRAWNY) {
+      logger.warn('SESSION_TTL ma nieobsługiwany format (oczekiwane np. 30m / 12h / 7d) — użyto domyślnych 24h.');
+    }
     await ensureBootstrapAdmin();
     await VehiclesService.ensureSeed();
     await DictionariesService.ensureSeed();

@@ -3,7 +3,7 @@
  */
 import { prisma } from '../../core/database/client.js';
 import { NotFoundError, BadRequestError, ForbiddenError } from '../../core/exceptions/ApiError.js';
-import { effectiveStatus } from '../auctions/auctions.service.js';
+import { effectiveStatus, maskVin } from '../auctions/auctions.service.js';
 import { sendMailAsync, isEmailConfigured } from '../../core/email/mailer.js';
 import { outbidEmail } from '../../core/email/templates.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
@@ -26,23 +26,36 @@ export const BidsService = {
     const status = effectiveStatus(auction);
     if (status !== 'ACTIVE') throw new BadRequestError('Aukcja nie jest aktywna — nie można składać ofert.');
 
-    const top = await prisma.bid.findFirst({
-      where: { auctionId },
-      orderBy: [{ amount: 'desc' }, { createdAt: 'asc' }],
-    });
     const min = num(auction.minPostapienie) ?? DEFAULT_STEP;
     const anchor = num(auction.cenaWywolawcza);
-    const topAmount = top ? num(top.amount) : null;
 
-    if (top && top.dealerId === dealerId) {
-      throw new BadRequestError('Już prowadzisz w tej aukcji — nie musisz przebijać własnej oferty.');
-    }
+    /**
+     * Odczyt najwyższej oferty, walidacja i zapis muszą być niepodzielne.
+     * Bez tego dwóch dealerów licytujących w tej samej chwili odczytywało ten sam
+     * stan, obaj przechodzili walidację i obaj dostawali odpowiedź „prowadzisz",
+     * a o liderze decydowała kolejność INSERT-u.
+     *
+     * Poziom Serializable sprawia, że przy równoczesnym przebiciu jedna
+     * transakcja zostaje wycofana przez bazę i jej autor dostaje uczciwy błąd
+     * zamiast fałszywego potwierdzenia.
+     */
+    const { bid, top } = await prisma.$transaction(async (tx) => {
+      const najwyzsza = await tx.bid.findFirst({
+        where: { auctionId },
+        orderBy: [{ amount: 'desc' }, { createdAt: 'asc' }],
+      });
 
-    // Pełna reguła: pełne złote, próg (najwyższa + postąpienie) i trafienie w siatkę postąpień.
-    const violation = validateBidAmount(amount, anchor, min, topAmount);
-    if (violation) throw new BadRequestError(violation.message);
+      if (najwyzsza && najwyzsza.dealerId === dealerId) {
+        throw new BadRequestError('Już prowadzisz w tej aukcji — nie musisz przebijać własnej oferty.');
+      }
 
-    const bid = await prisma.bid.create({ data: { auctionId, dealerId, amount } });
+      // Pełna reguła: pełne złote, próg (najwyższa + postąpienie) i trafienie w siatkę postąpień.
+      const violation = validateBidAmount(amount, anchor, min, najwyzsza ? num(najwyzsza.amount) : null);
+      if (violation) throw new BadRequestError(violation.message);
+
+      const utworzona = await tx.bid.create({ data: { auctionId, dealerId, amount } });
+      return { bid: utworzona, top: najwyzsza };
+    }, { isolationLevel: 'Serializable' });
 
     // Powiadom poprzedniego lidera, że został przebity (fire-and-forget)
     if (top && top.dealerId !== dealerId && isEmailConfigured()) {
@@ -146,6 +159,7 @@ export const BidsService = {
               select: {
                 id: true, marka: true, model: true, wersja: true, rokProdukcji: true, vin: true,
                 photos: { where: { isMain: true }, take: 1, select: { url: true } },
+                // vin pobierany, ale przed zwróceniem maskowany — patrz niżej
               },
             },
           },
@@ -195,6 +209,12 @@ export const BidsService = {
         bidsCount: list.length,
         listing: {
           ...auction.listing,
+          // Pełny VIN dopiero po wygranej — spójnie z /api/auctions/:id/view.
+          // Wcześniej ta trasa obchodziła maskowanie i podawała pełny numer
+          // każdemu, kto raz złożył ofertę.
+          vin: outcome === 'WON'
+            ? (auction.listing as any).vin
+            : maskVin((auction.listing as any).vin),
           mainPhoto: (auction.listing as any).photos?.[0]?.url ?? null,
         },
       });

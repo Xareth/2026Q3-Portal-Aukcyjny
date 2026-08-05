@@ -72,19 +72,41 @@ export function isValidNip(value: string): boolean {
   return checksum === Number(digits[9]);
 }
 
-/** NIP wymagany — normalizowany do 10 cyfr. */
+/**
+ * Numer identyfikacji podatkowej — polski NIP albo unijny numer VAT.
+ *
+ * Portal jest B2B i obsługuje kontrahentów spoza Polski, więc wymuszanie samego
+ * polskiego formatu blokowałoby zagraniczne firmy oraz edycję kont wprowadzonych
+ * przed tą walidacją. Zasada: 10 cyfr traktujemy jako polski NIP i sprawdzamy sumę
+ * kontrolną; wartość z prefiksem kraju przyjmujemy po sprawdzeniu kształtu
+ * (prefiks „PL" sprowadzamy do polskiej reguły).
+ */
+const VAT_UE = /^[A-Z]{2}[A-Z0-9]{6,14}$/;
+
+export function isValidTaxId(value: string): boolean {
+  const v = value.replace(/[\s-]/g, '').toUpperCase();
+  if (/^\d{10}$/.test(v)) return isValidNip(v);
+  if (/^PL\d{10}$/.test(v)) return isValidNip(v.slice(2));
+  return VAT_UE.test(v);
+}
+
+const normalizujNip = (v: string) => v.replace(/[\s-]/g, '').toUpperCase();
+
+const KOMUNIKAT_NIP = 'Nieprawidłowy NIP — podaj 10 cyfr (PL) lub numer VAT UE z prefiksem kraju';
+
+/** NIP wymagany. */
 export const nipSchema = z
   .string()
   .trim()
-  .transform((v) => v.replace(/[\s-]/g, ''))
-  .refine(isValidNip, 'Nieprawidłowy NIP (wymagane 10 cyfr z poprawną sumą kontrolną)');
+  .transform(normalizujNip)
+  .refine(isValidTaxId, KOMUNIKAT_NIP);
 
 /** NIP opcjonalny — puste pole dozwolone, wypełnione musi być poprawne. */
 export const optionalNipSchema = z
   .string()
   .trim()
-  .transform((v) => v.replace(/[\s-]/g, ''))
-  .refine((v) => v === '' || isValidNip(v), 'Nieprawidłowy NIP (wymagane 10 cyfr z poprawną sumą kontrolną)')
+  .transform(normalizujNip)
+  .refine((v) => v === '' || isValidTaxId(v), KOMUNIKAT_NIP)
   .nullish()
   .transform((v) => (v === '' ? null : v));
 
