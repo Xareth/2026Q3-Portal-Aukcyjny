@@ -3,14 +3,11 @@
  */
 import fs from 'fs';
 import path from 'path';
-import { pipeline } from 'stream/promises';
-import { randomUUID } from 'crypto';
 import type { MultipartFile } from '@fastify/multipart';
 import { prisma } from '../../core/database/client.js';
-import { NotFoundError, BadRequestError } from '../../core/exceptions/ApiError.js';
+import { NotFoundError } from '../../core/exceptions/ApiError.js';
 import { listingUploadDir, listingPhotoUrl, UPLOADS_DIR } from '../../core/utils/uploads.js';
-
-const ALLOWED = ['image/jpeg', 'image/png', 'image/webp', 'image/avif'];
+import { saveValidatedUpload, IMAGE_FAMILIES } from '../../core/utils/fileType.js';
 
 export const MediaService = {
   /** Zapisuje przesłane pliki i tworzy rekordy Photo. */
@@ -27,22 +24,16 @@ export const MediaService = {
     const created: any[] = [];
     let index = existingCount;
     for (const file of files) {
-      if (!ALLOWED.includes(file.mimetype)) {
-        throw new BadRequestError(`Nieobsługiwany format pliku: ${file.mimetype}. Dozwolone: JPG, PNG, WebP, AVIF.`);
-      }
-      const ext = path.extname(file.filename) || '.jpg';
-      const filename = `${randomUUID()}${ext}`;
-      const filepath = path.join(dir, filename);
-      await pipeline(file.file, fs.createWriteStream(filepath));
+      // Wyłącznie prawdziwe obrazy — sprawdzane po sygnaturze, nie po deklarowanym MIME.
+      const saved = await saveValidatedUpload(file, dir, IMAGE_FAMILIES);
 
-      const size = fs.statSync(filepath).size;
       const photo = await prisma.photo.create({
         data: {
           listingId,
-          filename,
-          url: listingPhotoUrl(listingId, filename),
-          mimeType: file.mimetype,
-          size,
+          filename: saved.filename,
+          url: listingPhotoUrl(listingId, saved.filename),
+          mimeType: saved.mime,
+          size: saved.size,
           order: index,
           isMain: !hasMain && created.length === 0, // pierwsze zdjęcie = główne, jeśli brak głównego
         },

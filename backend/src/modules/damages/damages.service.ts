@@ -3,15 +3,12 @@
  */
 import fs from 'fs';
 import path from 'path';
-import { pipeline } from 'stream/promises';
-import { randomUUID } from 'crypto';
 import type { MultipartFile } from '@fastify/multipart';
 import { prisma } from '../../core/database/client.js';
-import { NotFoundError, BadRequestError } from '../../core/exceptions/ApiError.js';
+import { NotFoundError } from '../../core/exceptions/ApiError.js';
 import { damageUploadDir, damagePhotoUrl, UPLOADS_DIR } from '../../core/utils/uploads.js';
+import { saveValidatedUpload, IMAGE_FAMILIES } from '../../core/utils/fileType.js';
 import { logAuctionChangeForListing } from '../../core/utils/auctionActivity.js';
-
-const ALLOWED = ['image/jpeg', 'image/png', 'image/webp', 'image/avif'];
 
 function num(d: any): number | null {
   if (d === null || d === undefined) return null;
@@ -88,20 +85,15 @@ export const DamagesService = {
     fs.mkdirSync(dir, { recursive: true });
     let index = await prisma.damagePhoto.count({ where: { damageId } });
     for (const file of files) {
-      if (!ALLOWED.includes(file.mimetype)) {
-        throw new BadRequestError(`Nieobsługiwany format: ${file.mimetype}. Dozwolone: JPG, PNG, WebP, AVIF.`);
-      }
-      const ext = path.extname(file.filename) || '.jpg';
-      const filename = `${randomUUID()}${ext}`;
-      const filepath = path.join(dir, filename);
-      await pipeline(file.file, fs.createWriteStream(filepath));
+      // Wyłącznie prawdziwe obrazy — weryfikacja po sygnaturze pliku.
+      const saved = await saveValidatedUpload(file, dir, IMAGE_FAMILIES);
       await prisma.damagePhoto.create({
         data: {
           damageId,
-          filename,
-          url: damagePhotoUrl(damageId, filename),
-          mimeType: file.mimetype,
-          size: fs.statSync(filepath).size,
+          filename: saved.filename,
+          url: damagePhotoUrl(damageId, saved.filename),
+          mimeType: saved.mime,
+          size: saved.size,
           order: index++,
         },
       });

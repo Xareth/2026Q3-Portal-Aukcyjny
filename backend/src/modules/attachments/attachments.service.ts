@@ -5,25 +5,13 @@
  */
 import fs from 'fs';
 import path from 'path';
-import { pipeline } from 'stream/promises';
-import { randomUUID } from 'crypto';
-import type { MultipartFile } from '@fastify/multipart';
 import { prisma } from '../../core/database/client.js';
-import { NotFoundError, BadRequestError } from '../../core/exceptions/ApiError.js';
+import type { MultipartFile } from '@fastify/multipart';
+import { NotFoundError } from '../../core/exceptions/ApiError.js';
 import { attachmentDir, attachmentUrl, UPLOADS_DIR } from '../../core/utils/uploads.js';
+import { saveValidatedUpload, DOCUMENT_FAMILIES } from '../../core/utils/fileType.js';
+import { sanitizeFileName } from '../../core/utils/validators.js';
 import { logAuctionChangeForListing } from '../../core/utils/auctionActivity.js';
-
-// Dopuszczalne typy dokumentów/obrazów.
-const ALLOWED = [
-  'application/pdf',
-  'image/jpeg', 'image/png', 'image/webp', 'image/avif', 'image/gif', 'image/heic',
-  'application/msword',
-  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-  'application/vnd.ms-excel',
-  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-  'text/plain', 'text/csv',
-  'application/zip', 'application/x-zip-compressed',
-];
 
 function view(a: any) {
   return {
@@ -52,25 +40,21 @@ export const AttachmentsService = {
     const addedNames: string[] = [];
     let index = await prisma.listingAttachment.count({ where: { listingId } });
     for (const file of files) {
-      if (!ALLOWED.includes(file.mimetype)) {
-        throw new BadRequestError(`Nieobsługiwany format: ${file.mimetype}. Dozwolone: PDF, obrazy, Word, Excel, TXT, CSV, ZIP.`);
-      }
-      const ext = path.extname(file.filename) || '';
-      const filename = `${randomUUID()}${ext}`;
-      const filepath = path.join(dir, filename);
-      await pipeline(file.file, fs.createWriteStream(filepath));
+      // Typ i rozszerzenie wynikają z rzeczywistej zawartości pliku, nie z deklaracji klienta.
+      const saved = await saveValidatedUpload(file, dir, DOCUMENT_FAMILIES);
+      const originalName = sanitizeFileName(file.filename) || saved.filename;
       await prisma.listingAttachment.create({
         data: {
           listingId,
-          filename,
-          originalName: file.filename || filename,
-          url: attachmentUrl(listingId, filename),
-          mimeType: file.mimetype,
-          size: fs.statSync(filepath).size,
+          filename: saved.filename,
+          originalName,
+          url: attachmentUrl(listingId, saved.filename),
+          mimeType: saved.mime,
+          size: saved.size,
           order: index++,
         },
       });
-      addedNames.push(file.filename || 'plik');
+      addedNames.push(originalName);
     }
     if (addedNames.length) {
       await logAuctionChangeForListing(listingId, actor ?? null, `Dodano załącznik: ${addedNames.join(', ')}`);

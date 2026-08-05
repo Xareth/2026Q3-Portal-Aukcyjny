@@ -3,14 +3,10 @@
  * Uwaga bezpieczeństwa: hasło SMTP (smtpPass) NIGDY nie jest zwracane przez API ani przez
  * publiczny endpoint brandingu — tylko flaga smtpPassSet informuje, czy jest ustawione.
  */
-import fs from 'fs';
-import path from 'path';
-import { pipeline } from 'stream/promises';
-import { randomUUID } from 'crypto';
 import type { MultipartFile } from '@fastify/multipart';
 import { prisma } from '../../core/database/client.js';
-import { BadRequestError } from '../../core/exceptions/ApiError.js';
 import { brandingDir, brandingUrl } from '../../core/utils/uploads.js';
+import { saveValidatedUpload, BRANDING_FAMILIES } from '../../core/utils/fileType.js';
 
 // Klucze publiczne (branding + kontakt) — bezpieczne do pokazania każdemu
 const PUBLIC_KEYS = ['portalName', 'contactPhone', 'contactEmail', 'contactPersonName', 'helpText', 'logoUrl', 'faviconUrl'];
@@ -22,17 +18,16 @@ const WZORAPI_TEXT_KEYS = ['emailProvider', 'wzorApiUrl'];
 // Klucze edytowalne tekstowo w brandingu (logo/favicon przez upload).
 // `regulamin` edytuje admin, ale odczyt idzie osobnym, lekkim endpointem
 // (nie w brandingu, bo treść bywa długa).
-const TEXT_KEYS = ['portalName', 'contactPhone', 'contactEmail', 'contactPersonName', 'helpText', 'regulamin'];
+const TEXT_KEYS = ['portalName', 'contactPhone', 'contactEmail', 'contactPersonName', 'helpText', 'regulamin', 'politykaPrywatnosci'];
 
 const DEFAULTS: Record<string, string> = {
   portalName: 'Portal Aukcyjny',
   contactPhone: '', contactEmail: '', contactPersonName: '', helpText: '',
-  logoUrl: '', faviconUrl: '', regulamin: '',
+  logoUrl: '', faviconUrl: '', regulamin: '', politykaPrywatnosci: '',
   smtpHost: '', smtpPort: '587', smtpSecure: 'false', smtpUser: '', smtpPass: '', smtpFrom: '',
   emailProvider: 'smtp', wzorApiUrl: '', wzorApiToken: '',
 };
 
-const ALLOWED_IMAGE = ['image/png', 'image/jpeg', 'image/webp', 'image/svg+xml', 'image/x-icon', 'image/vnd.microsoft.icon'];
 
 async function readAll(): Promise<Record<string, string>> {
   const rows = await prisma.appSetting.findMany();
@@ -55,6 +50,12 @@ export const SettingsService = {
   async getRegulamin() {
     const row = await prisma.appSetting.findUnique({ where: { key: 'regulamin' } });
     return { regulamin: row?.value ?? '', updatedAt: row?.updatedAt ?? null };
+  },
+
+  /** Polityka prywatności — dokument wymagany przy przetwarzaniu danych osobowych (RODO). */
+  async getPolitykaPrywatnosci() {
+    const row = await prisma.appSetting.findUnique({ where: { key: 'politykaPrywatnosci' } });
+    return { politykaPrywatnosci: row?.value ?? '', updatedAt: row?.updatedAt ?? null };
   },
 
   /** Widok admina — branding + SMTP, ale BEZ hasła (zamiast niego flaga smtpPassSet). */
@@ -142,14 +143,10 @@ export const SettingsService = {
   },
 
   async uploadBranding(kind: 'logo' | 'favicon', file: MultipartFile) {
-    if (!ALLOWED_IMAGE.includes(file.mimetype)) {
-      throw new BadRequestError(`Nieobsługiwany format: ${file.mimetype}. Dozwolone: PNG, JPG, WebP, SVG, ICO.`);
-    }
+    // Weryfikacja po zawartości; SVG dodatkowo odrzucane, gdy zawiera skrypty.
     const dir = brandingDir();
-    fs.mkdirSync(dir, { recursive: true });
-    const ext = path.extname(file.filename) || (file.mimetype === 'image/svg+xml' ? '.svg' : '.png');
-    const filename = `${kind}-${randomUUID()}${ext}`;
-    await pipeline(file.file, fs.createWriteStream(path.join(dir, filename)));
+    const saved = await saveValidatedUpload(file, dir, BRANDING_FAMILIES);
+    const filename = saved.filename;
 
     const key = kind === 'logo' ? 'logoUrl' : 'faviconUrl';
     const url = brandingUrl(filename);
