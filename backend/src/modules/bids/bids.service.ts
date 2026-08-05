@@ -8,6 +8,7 @@ import { sendMailAsync, isEmailConfigured } from '../../core/email/mailer.js';
 import { outbidEmail } from '../../core/email/templates.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { EventsService } from '../notifications/events.service.js';
+import { validateBidAmount, minNextBid, DEFAULT_STEP } from '../../core/utils/bidding.js';
 
 function num(d: any): number | null {
   if (d === null || d === undefined) return null;
@@ -29,22 +30,17 @@ export const BidsService = {
       where: { auctionId },
       orderBy: [{ amount: 'desc' }, { createdAt: 'asc' }],
     });
-    const min = num(auction.minPostapienie) ?? 500;
+    const min = num(auction.minPostapienie) ?? DEFAULT_STEP;
+    const anchor = num(auction.cenaWywolawcza);
+    const topAmount = top ? num(top.amount) : null;
 
-    if (top) {
-      if (top.dealerId === dealerId) {
-        throw new BadRequestError('Już prowadzisz w tej aukcji — nie musisz przebijać własnej oferty.');
-      }
-      const required = (num(top.amount) ?? 0) + min;
-      if (amount < required) {
-        throw new BadRequestError(`Oferta musi wynosić co najmniej ${required.toLocaleString('pl-PL')} zł (aktualna najwyższa + postąpienie).`);
-      }
-    } else {
-      const wywolawcza = num(auction.cenaWywolawcza);
-      if (wywolawcza !== null && amount < wywolawcza) {
-        throw new BadRequestError(`Pierwsza oferta musi wynosić co najmniej cenę wywoławczą: ${wywolawcza.toLocaleString('pl-PL')} zł.`);
-      }
+    if (top && top.dealerId === dealerId) {
+      throw new BadRequestError('Już prowadzisz w tej aukcji — nie musisz przebijać własnej oferty.');
     }
+
+    // Pełna reguła: pełne złote, próg (najwyższa + postąpienie) i trafienie w siatkę postąpień.
+    const violation = validateBidAmount(amount, anchor, min, topAmount);
+    if (violation) throw new BadRequestError(violation.message);
 
     const bid = await prisma.bid.create({ data: { auctionId, dealerId, amount } });
 
@@ -131,7 +127,7 @@ export const BidsService = {
       bid: { id: bid.id, amount: num(bid.amount), createdAt: bid.createdAt },
       currentHighest: num(bid.amount),
       amILeading: true,
-      minNextBid: (num(bid.amount) ?? 0) + min,
+      minNextBid: minNextBid(anchor, min, num(bid.amount)),
       endAt,
       extended,
       antiSnipingMinutes: window,
