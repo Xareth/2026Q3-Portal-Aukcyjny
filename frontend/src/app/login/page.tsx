@@ -1,9 +1,9 @@
 'use client';
 
-import React, { useState } from 'react';
-import { Form, Input, Button, Card, Typography, App } from 'antd';
+import React, { useState, Suspense } from 'react';
+import { Form, Input, Button, Card, Typography, App, Spin } from 'antd';
 import { UserOutlined, LockOutlined, CarOutlined } from '@ant-design/icons';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import api, { apiError } from '@/lib/api';
 import { useAuthStore } from '@/stores/authStore';
@@ -11,10 +11,11 @@ import { useBranding, hasContact } from '@/lib/useBranding';
 
 const { Title, Text } = Typography;
 
-export default function LoginPage() {
+function LoginForm() {
   const { message } = App.useApp();
   const [loading, setLoading] = useState(false);
   const router = useRouter();
+  const searchParams = useSearchParams();
   const setAuth = useAuthStore((s) => s.setAuth);
   const b = useBranding();
 
@@ -26,7 +27,13 @@ export default function LoginPage() {
       const { data } = await api.post('/auth/login', values);
       setAuth(data.user);
       message.success('Zalogowano pomyślnie');
-      router.replace(data.user.role === 'DEALER' ? '/dealer/aukcje' : '/importer/aukcje');
+      // Wracamy tam, dokąd użytkownik pierwotnie zmierzał (np. konkretna aukcja
+      // z powiadomienia e-mail). Akceptujemy wyłącznie ścieżki wewnętrzne — wartość
+      // pochodzi z adresu URL, więc nie może posłużyć do przekierowania na obcą domenę.
+      const powrot = searchParams.get('powrot');
+      const bezpieczny = powrot && powrot.startsWith('/') && !powrot.startsWith('//') ? powrot : null;
+      const domyslny = data.user.role === 'DEALER' ? '/dealer/aukcje' : '/importer/aukcje';
+      router.replace(bezpieczny ?? domyslny);
     } catch (e) {
       message.error(apiError(e, 'Błąd logowania'));
     } finally {
@@ -87,5 +94,17 @@ export default function LoginPage() {
         )}
       </Card>
     </div>
+  );
+}
+
+/**
+ * useSearchParams wymaga granicy Suspense — bez niej Next nie może prerenderować
+ * strony logowania jako statycznej.
+ */
+export default function LoginPage() {
+  return (
+    <Suspense fallback={<div className="auth-bg"><Spin size="large" /></div>}>
+      <LoginForm />
+    </Suspense>
   );
 }

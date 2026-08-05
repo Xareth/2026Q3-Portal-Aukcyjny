@@ -41,14 +41,14 @@ export default function AttachmentsView({ attachments }: { attachments: any[] })
       renderItem={(a) => (
         <List.Item
           actions={[
-            <Button key="open" type="link" href={a.url} target="_blank" rel="noopener noreferrer" icon={<DownloadOutlined />}>
+            <Button key="open" type="link" href={a.url} download={a.originalName} target="_blank" rel="noopener noreferrer" icon={<DownloadOutlined />}>
               Otwórz
             </Button>,
           ]}
         >
           <List.Item.Meta
             avatar={fileIcon(a.mimeType, a.originalName)}
-            title={<a href={a.url} target="_blank" rel="noopener noreferrer">{a.originalName}</a>}
+            title={<a href={a.url} download={a.originalName} target="_blank" rel="noopener noreferrer">{a.originalName}</a>}
             description={<Text type="secondary" style={{ fontSize: 12 }}>{fileSize(a.size)}</Text>}
           />
         </List.Item>

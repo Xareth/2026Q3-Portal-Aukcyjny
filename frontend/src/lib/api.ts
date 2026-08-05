@@ -32,9 +32,13 @@ api.interceptors.response.use(
 /** Wyciąga czytelny komunikat błędu z odpowiedzi API. */
 export function apiError(error: any, fallback = 'Wystąpił błąd'): string {
   const data = error?.response?.data;
-  // Błędy walidacji Zod przychodzą jako lista — pokazujemy pierwszy konkretny powód.
-  const firstIssue = data?.details?.[0]?.message;
-  if (data?.error && firstIssue) return `${data.error}: ${firstIssue}`;
+  // Błędy walidacji Zod przychodzą jako lista. Doklejamy nazwę pola — bez niej
+  // komunikat w rodzaju „Kwota może mieć maksymalnie 2 miejsca po przecinku"
+  // nie mówi, które z kilku pól kwotowych jest do poprawy.
+  const issue = data?.details?.[0];
+  const pole = Array.isArray(issue?.path) ? issue.path.filter(Boolean).join('.') : '';
+  const firstIssue = issue?.message ? (pole ? `${pole}: ${issue.message}` : issue.message) : '';
+  if (data?.error && firstIssue) return `${data.error} — ${firstIssue}`;
   return data?.error || firstIssue || error?.message || fallback;
 }
 

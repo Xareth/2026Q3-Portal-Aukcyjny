@@ -54,7 +54,9 @@ export default function GalleryUploader({ listingId, photos, onChange }: Gallery
   const uploadProps: UploadProps = {
     multiple: true,
     showUploadList: false,
-    accept: 'image/*',
+    // Dokładnie te formaty przyjmuje backend (core/utils/fileType.ts IMAGE_FAMILIES).
+    // 'image/*' obiecywało HEIC z iPhone'a i GIF-y, które serwer i tak odrzucał.
+    accept: '.jpg,.jpeg,.png,.webp,.avif',
     // Ręczny upload przez FormData — zwracamy false, by wyłączyć domyślny request.
     beforeUpload: (file) => {
       void uploadFile(file as unknown as File);

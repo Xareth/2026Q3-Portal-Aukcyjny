@@ -42,7 +42,10 @@ export default function DealerAuctionDetail({ params }: { params: Promise<{ id: 
   }, [data?.currentHighest]);
 
   if (isLoading) return <Spin size="large" style={{ display: 'block', margin: '80px auto' }} />;
-  if (error) return <Alert type="error" message="Nie udało się pobrać aukcji" />;
+  // Błąd pokazujemy tylko, gdy NIE mamy żadnych danych. Przy nieudanym odświeżeniu
+  // (co 10 s) wcześniejsza wersja zastępowała całą stronę komunikatem, zabierając
+  // dealerowi panel licytacji w trakcie trwającej aukcji.
+  if (error && !data) return <Alert type="error" message="Nie udało się pobrać aukcji" />;
 
   const a = data;
   const isActive = a.status === 'ACTIVE';
@@ -76,6 +79,16 @@ export default function DealerAuctionDetail({ params }: { params: Promise<{ id: 
       <Button icon={<ArrowLeftOutlined />} type="text" onClick={() => router.push('/dealer/aukcje')} style={{ marginBottom: 12 }}>
         Wróć do aukcji
       </Button>
+
+      {error && (
+        <Alert
+          type="warning"
+          showIcon
+          style={{ marginBottom: 12 }}
+          message="Nie udało się odświeżyć danych"
+          description="Pokazane kwoty mogą być nieaktualne. Odśwież stronę przed złożeniem oferty."
+        />
+      )}
 
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
         <Title level={1} style={{ margin: 0, fontSize: 26 }}>

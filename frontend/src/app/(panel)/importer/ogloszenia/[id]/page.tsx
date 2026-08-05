@@ -71,7 +71,10 @@ function CreateAuctionForm({ listing, onCreated }: { listing: any; onCreated: ()
         layout="vertical"
         onFinish={handleFinish}
         initialValues={{
-          cenaWywolawcza: listing.cenaBrutto != null ? Number(listing.cenaBrutto) : undefined,
+          // Zaokrąglamy w górę: cena brutto bywa z groszami, a aukcja przyjmuje
+          // wyłącznie pełne złote (siatka postąpień). Bez tego formularz podstawiał
+          // wartość, którą serwer sam odrzucał.
+          cenaWywolawcza: listing.cenaBrutto != null ? Math.ceil(Number(listing.cenaBrutto)) : undefined,
           minPostapienie: 500,
           antiSnipingMinutes: 5,
           autostart: false,
@@ -83,11 +86,21 @@ function CreateAuctionForm({ listing, onCreated }: { listing: any; onCreated: ()
         <Form.Item name="endAt" label="Koniec" rules={[{ required: true, message: 'Podaj datę końca' }]}>
           <DatePicker showTime style={{ width: '100%' }} format="YYYY-MM-DD HH:mm" />
         </Form.Item>
-        <Form.Item name="cenaWywolawcza" label="Cena wywoławcza (zł)" rules={[{ required: true, message: 'Podaj cenę wywoławczą' }]}>
-          <InputNumber style={{ width: '100%' }} min={0} />
+        <Form.Item
+          name="cenaWywolawcza"
+          label="Cena wywoławcza (zł)"
+          rules={[{ required: true, message: 'Podaj cenę wywoławczą' }]}
+          tooltip="Pełne złote — od tej kwoty liczona jest siatka postąpień."
+        >
+          <InputNumber style={{ width: '100%' }} min={0} precision={0} />
         </Form.Item>
-        <Form.Item name="minPostapienie" label="Minimalne postąpienie (zł)" rules={[{ required: true, message: 'Podaj postąpienie' }]}>
-          <InputNumber style={{ width: '100%' }} min={0} />
+        <Form.Item
+          name="minPostapienie"
+          label="Minimalne postąpienie (zł)"
+          rules={[{ required: true, message: 'Podaj postąpienie' }]}
+        >
+          {/* min=1: postąpienie 0 znosiłoby obowiązek przebijania oferty */}
+          <InputNumber style={{ width: '100%' }} min={1} precision={0} />
         </Form.Item>
         <Form.Item
           name="antiSnipingMinutes"

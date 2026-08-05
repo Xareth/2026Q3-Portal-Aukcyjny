@@ -198,6 +198,11 @@ export default function NotificationBell() {
           Pokaż starsze
         </Button>
       )}
+      {items.length >= 100 && unread > items.length && (
+        <Text type="secondary" style={{ fontSize: 11, display: 'block', textAlign: 'center', padding: '4px 0' }}>
+          Pokazano 100 najnowszych. Użyj „Oznacz wszystkie", aby wyzerować licznik.
+        </Text>
+      )}
     </div>
   );
 

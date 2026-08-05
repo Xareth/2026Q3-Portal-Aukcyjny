@@ -18,7 +18,11 @@ export default function PanelLayout({ children }: { children: React.ReactNode })
   useEffect(() => {
     if (!hydrated) return;
     if (!user) {
-      router.replace('/login');
+      // Zapamiętujemy, dokąd użytkownik zmierzał — link „Zostałeś przebity" z maila
+      // prowadzi wprost do aukcji, a po wygaśnięciu sesji cel przepadał i dealer
+      // lądował na ogólnej liście.
+      const cel = pathname + window.location.search;
+      router.replace(`/login?powrot=${encodeURIComponent(cel)}`);
       return;
     }
     // Egzekwowanie obszaru wg roli

@@ -8,6 +8,7 @@ import {
   PhoneOutlined, MailOutlined, ReadOutlined, FileTextOutlined, SafetyCertificateOutlined,
 } from '@ant-design/icons';
 import { usePathname, useRouter } from 'next/navigation';
+import { useSWRConfig } from 'swr';
 import { useAuthStore } from '@/stores/authStore';
 import { useBranding, hasContact } from '@/lib/useBranding';
 import NotificationBell from '@/components/NotificationBell';
@@ -66,6 +67,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const user = useAuthStore((s) => s.user);
   const logout = useAuthStore((s) => s.logout);
+  const { mutate: swrMutate } = useSWRConfig();
   const [collapsed, setCollapsed] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const screens = Grid.useBreakpoint();
@@ -82,6 +84,9 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const handleLogout = async () => {
     // Ciasteczko sesji kasuje serwer — dopiero potem wracamy na ekran logowania.
     await logout();
+    // Bez tego cache SWR przeżywa wylogowanie i po zalogowaniu na inne konto
+    // w tej samej karcie widać przez chwilę powiadomienia i oferty poprzednika.
+    await swrMutate(() => true, undefined, { revalidate: false });
     router.replace('/login');
   };
 

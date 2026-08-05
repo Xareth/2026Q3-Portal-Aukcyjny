@@ -114,7 +114,7 @@ function DamageRow({ damage, onChange }: { damage: any; onChange: () => void }) 
               </div>
             ))}
           </Image.PreviewGroup>
-          <Upload showUploadList={false} accept="image/*" multiple beforeUpload={(f) => { uploadPhotos(f as File); return false; }}>
+          <Upload showUploadList={false} accept=".jpg,.jpeg,.png,.webp,.avif" multiple beforeUpload={(f) => { uploadPhotos(f as File); return false; }}>
             <Button icon={<UploadOutlined />} loading={uploading} style={{ height: 60 }}>Dodaj zdjęcia</Button>
           </Upload>
         </Space>

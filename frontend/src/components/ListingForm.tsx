@@ -8,7 +8,7 @@
  */
 import React from 'react';
 import useSWR from 'swr';
-import { Form, Input, InputNumber, Select, Switch, Button, Card, Row, Col } from 'antd';
+import { Form, Input, InputNumber, Select, Switch, Button, Card, Row, Col, App } from 'antd';
 import dayjs from 'dayjs';
 import { GEARBOX_OPTIONS, DRIVE_OPTIONS, WHEELS_SEASON_OPTIONS } from '@/lib/format';
 import { fetcher } from '@/lib/swr';
@@ -41,6 +41,7 @@ function toFormValues(initial: any): any {
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
 export default function ListingForm({ initialValues, onSubmit, submitting, submitLabel }: ListingFormProps) {
+  const { message } = App.useApp();
   const [form] = Form.useForm();
 
   const { data: fuelDict } = useSWR<any[]>('/dictionaries/FUEL', fetcher);
@@ -97,7 +98,24 @@ export default function ListingForm({ initialValues, onSubmit, submitting, submi
   const opts = (d: any[] | undefined) => (d || []).map((x) => ({ value: x.name, label: x.name }));
 
   return (
-    <Form form={form} layout="vertical" initialValues={toFormValues(initialValues)} onFinish={handleFinish} requiredMark>
+    <Form
+      form={form}
+      layout="vertical"
+      initialValues={toFormValues(initialValues)}
+      onFinish={handleFinish}
+      // Formularz ma ~35 pól na pięciu kartach, a przycisk zapisu jest na dole.
+      // Bez tego błąd walidacji pola poza ekranem wyglądał jak „przycisk nic nie robi".
+      scrollToFirstError={{ behavior: 'smooth', block: 'center' }}
+      onFinishFailed={({ errorFields }) => {
+        const ile = errorFields.length;
+        message.error(
+          ile === 1
+            ? `Popraw pole: ${errorFields[0].errors[0]}`
+            : `Popraw ${ile} pól — pierwsze: ${errorFields[0].errors[0]}`,
+        );
+      }}
+      requiredMark
+    >
       <Card size="small" title="Identyfikacja" style={cardStyle}>
         <Row gutter={16}>
           <Col {...col}>
