@@ -55,7 +55,14 @@ export const BidsService = {
 
       const utworzona = await tx.bid.create({ data: { auctionId, dealerId, amount } });
       return { bid: utworzona, top: najwyzsza };
-    }, { isolationLevel: 'Serializable' });
+    }, { isolationLevel: 'Serializable' }).catch((err: any) => {
+      // P2034 = konflikt serializacji: ktoś zdążył złożyć ofertę w tej samej chwili.
+      // Bez tego dealer dostawał surowe „Błąd operacji na bazie danych.".
+      if (err?.code === 'P2034') {
+        throw new BadRequestError('W tej samej chwili wpłynęła inna oferta — odśwież stronę i spróbuj ponownie.');
+      }
+      throw err;
+    });
 
     // Powiadom poprzedniego lidera, że został przebity (fire-and-forget)
     if (top && top.dealerId !== dealerId && isEmailConfigured()) {

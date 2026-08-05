@@ -9,7 +9,7 @@ import { sendMailAsync, isEmailConfigured } from '../../core/email/mailer.js';
 import { wonEmail, auctionEndedLeaderEmail } from '../../core/email/templates.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { EventsService } from '../notifications/events.service.js';
-import { minNextBid as nextBidThreshold, DEFAULT_STEP } from '../../core/utils/bidding.js';
+import { minNextBid as nextBidThreshold, normalizeStep, DEFAULT_STEP } from '../../core/utils/bidding.js';
 import type { CreateAuctionInput, UpdateAuctionInput } from './auctions.schemas.js';
 
 /** Distinct id dealerów, którzy złożyli oferty w danej aukcji. */
@@ -70,7 +70,10 @@ const listingCardForImporter = {
 /** VIN skrócony do ostatnich 6 znaków — pozwala rozróżnić egzemplarz, nie identyfikując go. */
 export function maskVin(vin?: string | null): string | null {
   if (!vin) return null;
-  return vin.length <= 6 ? vin : `${'•'.repeat(vin.length - 6)}${vin.slice(-6)}`;
+  // Krótkie wartości (dane sprzed walidacji) też maskujemy — inaczej jedyne VIN-y
+  // pokazywane w całości byłyby akurat te niepoprawne.
+  if (vin.length <= 6) return '•'.repeat(vin.length);
+  return `${'•'.repeat(vin.length - 6)}${vin.slice(-6)}`;
 }
 
 /**
@@ -436,7 +439,9 @@ export const AuctionsService = {
         orderBy: { amount: 'desc' },
       });
       const currentHighest = top ? num(top.amount) : null;
-      const min = num(a.minPostapienie) ?? DEFAULT_STEP;
+      // Znormalizowane, bo tę wartość pokazujemy dealerowi — surowe 0 z bazy
+      // oznaczałoby „postąpienie 0 zł" przy progu wyższym o pełne 500.
+      const min = normalizeStep(num(a.minPostapienie));
       const minNextBid = nextBidThreshold(num(a.cenaWywolawcza), min, currentHighest);
       result.push({
         id: a.id,
@@ -493,7 +498,7 @@ export const AuctionsService = {
       throw new NotFoundError('Nie znaleziono aukcji.');
     }
     const currentHighest = top ? num(top.amount) : null;
-    const min = num(auction.minPostapienie) ?? DEFAULT_STEP;
+    const min = normalizeStep(num(auction.minPostapienie));
     const minNextBid = nextBidThreshold(num(auction.cenaWywolawcza), min, currentHighest);
 
     // Czy TEN dealer wygrał (po rozstrzygnięciu)?

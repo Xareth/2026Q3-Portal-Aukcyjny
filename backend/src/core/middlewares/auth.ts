@@ -17,6 +17,8 @@ export interface AuthUser {
   email: string;
   role: Role;
   fullName: string;
+  /** Pokolenie sesji z chwili wydania tokenu — patrz User.sessionEpoch. */
+  sessionEpoch?: number;
   viaApiKey?: boolean;
 }
 
@@ -76,10 +78,14 @@ export const verifyAuth = async (request: FastifyRequest, _reply: FastifyReply) 
   // wygaśnięciu — zwolniony pracownik zachowywałby dostęp przez cały dzień.
   const user = await prisma.user.findUnique({
     where: { id: payload.id },
-    select: { id: true, email: true, role: true, fullName: true, isActive: true },
+    select: { id: true, email: true, role: true, fullName: true, isActive: true, sessionEpoch: true },
   });
   if (!user) throw new UnauthorizedError('Konto nie istnieje.');
   if (!user.isActive) throw new UnauthorizedError('Konto jest nieaktywne.');
+  // Token wydany przed wylogowaniem lub zmianą hasła jest już nieważny.
+  if ((payload.sessionEpoch ?? 0) !== user.sessionEpoch) {
+    throw new UnauthorizedError('Sesja została zakończona. Zaloguj się ponownie.');
+  }
 
   request.authUser = {
     id: user.id,

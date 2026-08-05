@@ -6,6 +6,7 @@ import type { FastifyInstance, FastifyPluginAsync } from 'fastify';
 import { RegistrationService } from './registration.service.js';
 import { submitRegistrationSchema, rejectSchema } from './registration.schemas.js';
 import { verifyAuth, requireAdmin } from '../../core/middlewares/auth.js';
+import { BadRequestError } from '../../core/exceptions/ApiError.js';
 
 export const registrationRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
   // Publiczny wniosek o rejestrację (z limitem)
@@ -19,6 +20,10 @@ export const registrationRoutes: FastifyPluginAsync = async (app: FastifyInstanc
   // Admin: lista wniosków
   app.get('/api/registration-requests', { preHandler: [verifyAuth, requireAdmin] }, async (request) => {
     const { status } = request.query as { status?: string };
+    // jw. — surowy string szedł do Prismy jako enum
+    if (status && !['PENDING', 'APPROVED', 'REJECTED'].includes(status)) {
+      throw new BadRequestError('Nieznany status wniosku.');
+    }
     return RegistrationService.list(status);
   });
 

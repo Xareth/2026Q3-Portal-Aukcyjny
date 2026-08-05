@@ -10,12 +10,16 @@ import {
   listingStatusEnum,
 } from './listings.schemas.js';
 import { verifyAuth, requireImporter } from '../../core/middlewares/auth.js';
+import { BadRequestError } from '../../core/exceptions/ApiError.js';
 import { z } from 'zod';
 
 export const listingsRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
   app.get('/api/listings', { preHandler: [verifyAuth, requireImporter] }, async (request) => {
     const { status, search } = request.query as { status?: string; search?: string };
-    return ListingsService.list({ status, search });
+    // Nieznana wartość trafiała wprost do Prismy jako enum i kończyła się 500.
+    const parsed = status ? listingStatusEnum.safeParse(status) : null;
+    if (parsed && !parsed.success) throw new BadRequestError('Nieznany status ogłoszenia.');
+    return ListingsService.list({ status: parsed?.data, search });
   });
 
   // Lejek: ogłoszenia + aukcje jako jeden proces (jeden wiersz = jedno ogłoszenie z etapem).

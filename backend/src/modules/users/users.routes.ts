@@ -9,7 +9,9 @@ import { verifyAuth, requireImporter, requireAdmin } from '../../core/middleware
 import { BadRequestError } from '../../core/exceptions/ApiError.js';
 
 export const usersRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
-  app.get('/api/users', { preHandler: [verifyAuth, requireImporter] }, async (request) => {
+  // requireAdmin, nie requireImporter: to pełna książka adresowa portalu razem z
+  // kontami administratorów, a interfejs korzysta z niej wyłącznie na ekranach admina.
+  app.get('/api/users', { preHandler: [verifyAuth, requireAdmin] }, async (request) => {
     const { role } = request.query as { role?: string };
     // Nieznana wartość trafiała wprost do Prismy jako enum i kończyła się 500.
     const parsed = role ? roleEnum.safeParse(role) : null;
@@ -34,7 +36,7 @@ export const usersRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
     return importUsersFromBuffer(buffer);
   });
 
-  app.get('/api/users/:id', { preHandler: [verifyAuth, requireImporter] }, async (request) => {
+  app.get('/api/users/:id', { preHandler: [verifyAuth, requireAdmin] }, async (request) => {
     const { id } = request.params as { id: string };
     return UsersService.get(id);
   });

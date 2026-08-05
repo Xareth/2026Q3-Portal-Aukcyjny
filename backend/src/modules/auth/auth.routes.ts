@@ -22,8 +22,17 @@ export const authRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
     return reply.send({ user });
   });
 
-  // Wylogowanie — kasuje ciasteczko sesji po stronie serwera
-  app.post('/api/auth/logout', async (_request, reply) => {
+  // Wylogowanie — kasuje ciasteczko ORAZ unieważnia wydane tokeny.
+  // Samo skasowanie ciasteczka usuwałoby je tylko z tej przeglądarki; token, który
+  // ktoś zdążył przechwycić, działałby dalej aż do wygaśnięcia.
+  app.post('/api/auth/logout', async (request, reply) => {
+    try {
+      await (request as any).jwtVerify();
+      const payload = (request as any).user as { id?: string } | undefined;
+      if (payload?.id) await AuthService.endSessions(payload.id);
+    } catch {
+      // brak ważnej sesji — i tak kasujemy ciasteczko
+    }
     clearAuthCookie(reply);
     return reply.send({ ok: true });
   });

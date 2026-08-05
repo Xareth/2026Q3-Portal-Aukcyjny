@@ -44,6 +44,11 @@ model User {
   role        Role     @default(DEALER)
   isActive    Boolean  @default(true)
 
+  // Numer pokolenia sesji. Każde wylogowanie i zmiana hasła podbija tę wartość,
+  // co unieważnia wszystkie wcześniej wydane tokeny — bez tego wylogowanie kasowało
+  // tylko ciasteczko w przeglądarce, a sam token pozostawał ważny aż do wygaśnięcia.
+  sessionEpoch Int     @default(0)
+
   // Dane dealera (wypełnione dla roli DEALER; 1 konto = 1 dealer)
   companyName String? // nazwa firmy dealera
   nip         String? // NIP dealera

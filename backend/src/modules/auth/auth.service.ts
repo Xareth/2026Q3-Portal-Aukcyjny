@@ -45,6 +45,7 @@ export const AuthService = {
       email: user.email,
       role: user.role,
       fullName: user.fullName,
+      sessionEpoch: user.sessionEpoch,
     };
     return { payload, user: publicUser(user) };
   },
@@ -89,9 +90,10 @@ export const AuthService = {
     const ok = await verifyPassword(input.currentPassword, user.password);
     if (!ok) throw new BadRequestError('Aktualne hasło jest nieprawidłowe.');
 
+    // Zmiana hasła kończy wszystkie sesje — również te otwarte na innych urządzeniach.
     await prisma.user.update({
       where: { id: userId },
-      data: { password: await hashPassword(input.newPassword) },
+      data: { password: await hashPassword(input.newPassword), sessionEpoch: { increment: 1 } },
     });
     return { ok: true };
   },
@@ -118,5 +120,11 @@ export const AuthService = {
   async validateToken(token: string) {
     const info = await TokenService.describe(token);
     return info || { valid: false };
+  },
+
+  /** Kończy wszystkie sesje użytkownika — podbicie pokolenia unieważnia wydane tokeny. */
+  async endSessions(userId: string) {
+    await prisma.user.update({ where: { id: userId }, data: { sessionEpoch: { increment: 1 } } });
+    return { ok: true };
   },
 };

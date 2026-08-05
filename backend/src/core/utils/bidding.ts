@@ -24,7 +24,7 @@ export const DEFAULT_STEP = 500;
  * zniósłby obowiązek przebijania, a ułamkowy — rozjechałby siatkę z wymogiem
  * pełnych złotych i zakleszczył aukcję.
  */
-function normalizeStep(step: number | null | undefined): number {
+export function normalizeStep(step: number | null | undefined): number {
   if (step === null || step === undefined) return DEFAULT_STEP;
   if (!Number.isFinite(step) || step < 1) return DEFAULT_STEP;
   return Math.max(1, Math.round(step));
