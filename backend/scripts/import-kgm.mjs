@@ -16,8 +16,17 @@
 import { PrismaClient } from '@prisma/client';
 import fs from 'fs';
 import path from 'path';
+import { randomUUID } from 'crypto';
+import { generujZdjecie, LICZBA_ZDJEC } from './placeholder-photo.mjs';
 
 const prisma = new PrismaClient();
+
+/**
+ * Czy dogenerować zastępcze zdjęcia. Służą wyłącznie do testów galerii —
+ * przed pokazaniem portalu dealerom trzeba je podmienić na prawdziwe.
+ * Wyłączenie: ZDJECIA=0
+ */
+const ZDJECIA_ZASTEPCZE = process.env.ZDJECIA !== '0';
 
 const POTWIERDZENIE = 'USUN-WSZYSTKO';
 const NA_ZYWO = process.env.POTWIERDZAM === POTWIERDZENIE;
@@ -217,12 +226,44 @@ async function wyczyscDane() {
   return usunieto;
 }
 
+/**
+ * Tworzy zastępcze zdjęcia ogłoszenia: pliki na dysku + rekordy Photo.
+ * Nazwy plików są losowymi UUID-ami, tak samo jak przy zwykłym uploadzie.
+ */
+async function dodajZdjecia(ogloszenie, pojazd, odcien) {
+  const katalog = path.join(process.env.STORAGE_DIR || '/app/storage', 'uploads', 'listings', ogloszenie.id);
+  fs.mkdirSync(katalog, { recursive: true });
+
+  for (let i = 0; i < LICZBA_ZDJEC; i++) {
+    const png = generujZdjecie({
+      tytul: `${pojazd.marka} ${pojazd.model}`,
+      podtytul: pojazd.nrRej,
+      indeks: i,
+      odcien,
+    });
+    const nazwa = `${randomUUID()}.png`;
+    fs.writeFileSync(path.join(katalog, nazwa), png);
+
+    await prisma.photo.create({
+      data: {
+        listingId: ogloszenie.id,
+        filename: nazwa,
+        url: `/uploads/listings/${ogloszenie.id}/${nazwa}`,
+        mimeType: 'image/png',
+        size: png.length,
+        order: i,
+        isMain: i === 0,
+      },
+    });
+  }
+}
+
 async function utworzFlote(autorId) {
   const teraz = new Date();
   const koniec = new Date(teraz.getTime() + CZAS_TRWANIA_DNI * 24 * 60 * 60 * 1000);
-  const wynik = { aukcje: [], szkice: [] };
+  const wynik = { aukcje: [], szkice: [], zdjecia: 0 };
 
-  for (const p of FLOTA) {
+  for (const [nr, p] of FLOTA.entries()) {
     const naSprzedaz = p.wycena !== null;
 
     const ogloszenie = await prisma.listing.create({
@@ -248,6 +289,12 @@ async function utworzFlote(autorId) {
         createdById: autorId,
       },
     });
+
+    if (ZDJECIA_ZASTEPCZE) {
+      // Odcień rozłożony po kole barw — każde auto ma inną kolorystykę kadrów.
+      await dodajZdjecia(ogloszenie, p, Math.round((nr * 360) / FLOTA.length));
+      wynik.zdjecia += LICZBA_ZDJEC;
+    }
 
     if (naSprzedaz) {
       await prisma.auction.create({
@@ -280,6 +327,7 @@ async function main() {
   console.log(`Do utworzenia jako szkice:   ${bezWyceny.length}`);
   console.log(`Czas trwania aukcji:         ${CZAS_TRWANIA_DNI} dni`);
   console.log(`Postąpienie:                 ${POSTAPIENIE} zł`);
+  console.log(`Zdjęcia zastępcze:           ${ZDJECIA_ZASTEPCZE ? `TAK (${LICZBA_ZDJEC} na pojazd)` : 'nie'}`);
   console.log('─'.repeat(64));
 
   const stan = {
@@ -317,6 +365,12 @@ async function main() {
   console.log('');
   console.log(`SZKICE DO UZUPEŁNIENIA CENY (${wynik.szkice.length}):`);
   wynik.szkice.forEach((w) => console.log(`  ${w}`));
+  if (wynik.zdjecia) {
+    console.log('');
+    console.log(`Wygenerowano ${wynik.zdjecia} zastępczych zdjęć (${LICZBA_ZDJEC} na pojazd).`);
+    console.log('UWAGA: to grafiki testowe z napisem „PODGLĄD" — podmień je na prawdziwe');
+    console.log('zdjęcia przed udostępnieniem portalu dealerom.');
+  }
   console.log('');
   console.log('Gotowe.');
 }
