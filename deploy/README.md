@@ -59,6 +59,33 @@ Przy starcie backend automatycznie:
 > NIE uruchamiaj seeda demo na produkcji (`npm run prisma:seed`) — zawiera dane
 > testowe. Na produkcji wystarczy automatyczny bootstrap admina powyżej.
 
+## 2a. Aktualizacja istniejącej instalacji — wymagania
+
+Wersja z utwardzonym bezpieczeństwem wprowadza twarde wymagania startowe.
+Backend **odmówi startu w produkcji**, jeśli w `deploy/prod/.env` brakuje:
+
+| Zmienna | Wymóg | Dlaczego |
+|---|---|---|
+| `SECRET_KEY` | min. 32 znaki | Brak cichego fallbacku na wartość z repozytorium — inaczej dało się podrobić token z rolą ADMIN. |
+| `CORS_ORIGINS` | adres frontu | Przy ciasteczku sesyjnym odbijanie dowolnego `Origin` wpuszczałoby żądania z obcych domen. |
+| `SESSION_TTL` | opcjonalna, domyślnie `24h` | Czas życia sesji. |
+
+Sprawdź przed wdrożeniem:
+
+```bash
+grep -E '^(SECRET_KEY|CORS_ORIGINS)=' deploy/prod/.env
+awk -F= '/^SECRET_KEY=/{print "SECRET_KEY ma", length($2), "znaków"}' deploy/prod/.env
+```
+
+Czego się spodziewać po wdrożeniu:
+
+- **Wszyscy użytkownicy zostaną wylogowani** — token przeniesiony z `localStorage`
+  do ciasteczka `httpOnly`. Wystarczy zalogować się ponownie.
+- **Wymaga HTTPS** — ciasteczko sesji ma flagę `Secure`. Po HTTP logowanie nie zadziała.
+- Nowe hasła muszą mieć min. 10 znaków (istniejące działają bez zmian).
+- Edycja ogłoszenia z niepoprawnym VIN-em lub konta z niepoprawnym NIP-em zostanie
+  odrzucona do czasu poprawienia danych — walidacja dotyczy zapisu, nie odczytu.
+
 ## 3. Reverse proxy / DNS
 
 Routing (niezależnie od wariantu) — vhost domeny frontu:
