@@ -10,7 +10,7 @@ import {
 import { ArrowLeftOutlined, ClockCircleOutlined, FireOutlined, TrophyOutlined } from '@ant-design/icons';
 import { fetcher } from '@/lib/swr';
 import api, { apiError } from '@/lib/api';
-import { formatPLN, AUCTION_STATUS } from '@/lib/format';
+import { formatPLN, formatAmountPlain, AUCTION_STATUS } from '@/lib/format';
 import Gallery from '@/components/Gallery';
 import VehicleSpecs from '@/components/VehicleSpecs';
 import EquipmentView from '@/components/EquipmentView';
@@ -78,7 +78,7 @@ export default function DealerAuctionDetail({ params }: { params: Promise<{ id: 
       </Button>
 
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-        <Title level={3} style={{ margin: 0 }}>
+        <Title level={1} style={{ margin: 0, fontSize: 26 }}>
           {a.listing.marka} {a.listing.model} <Text type="secondary" style={{ fontSize: 16 }}>{a.listing.wersja}</Text>
         </Title>
         <Tag color={statusMeta.color} style={{ fontSize: 14, padding: '2px 10px' }}>{statusMeta.label}</Tag>
@@ -109,6 +109,12 @@ export default function DealerAuctionDetail({ params }: { params: Promise<{ id: 
                   />
                 </div>
 
+                {/* Zmiany ceny i statusu ogłaszane czytnikom ekranu */}
+                <div aria-live="polite" aria-atomic="true" className="sr-only">
+                  {`Najwyższa oferta: ${a.currentHighest ? formatPLN(a.currentHighest) : 'brak ofert'}. `}
+                  {a.amILeading ? 'Prowadzisz w tej aukcji.' : a.myBestBid ? 'Twoja oferta została przebita.' : ''}
+                </div>
+
                 <div style={{ marginTop: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <Text type="secondary"><ClockCircleOutlined /> Pozostało</Text>
                   <Countdown endAt={a.endAt} size="large" onExpire={() => mutate()} />
@@ -130,6 +136,11 @@ export default function DealerAuctionDetail({ params }: { params: Promise<{ id: 
                       Minimalna oferta: <b>{a.minNextBid ? formatPLN(a.minNextBid) : 'dowolna dodatnia'}</b>
                       {' '}(postąpienie {formatPLN(a.minPostapienie)})
                     </Text>
+                    <div>
+                      <Text type="secondary" style={{ fontSize: 12 }}>
+                        Oferty przyjmujemy w pełnych złotych, w wielokrotnościach postąpienia.
+                      </Text>
+                    </div>
                     {a.antiSnipingMinutes > 0 && (
                       <div>
                         <Text type="secondary" style={{ fontSize: 12 }}>
@@ -142,10 +153,12 @@ export default function DealerAuctionDetail({ params }: { params: Promise<{ id: 
                       size="large"
                       min={a.minNextBid || 1}
                       step={a.minPostapienie}
+                      precision={0}
                       value={amount}
                       onChange={setAmount}
                       addonAfter="zł brutto"
-                      placeholder={a.minNextBid ? String(a.minNextBid) : 'Kwota'}
+                      aria-label="Kwota oferty w złotych brutto"
+                      placeholder={formatAmountPlain(a.minNextBid) || 'Kwota'}
                       formatter={(v) => `${v}`.replace(/\B(?=(\d{3})+(?!\d))/g, ' ')}
                       parser={(v) => Number((v || '').replace(/\s/g, ''))}
                     />
@@ -158,7 +171,22 @@ export default function DealerAuctionDetail({ params }: { params: Promise<{ id: 
                     {a.amILeading && <Text type="secondary" style={{ fontSize: 12, display: 'block', marginTop: 6 }}>Już prowadzisz — poczekaj na ewentualne przebicie.</Text>}
                   </>
                 ) : (
-                  <Alert type="info" showIcon message="Aukcja nie przyjmuje obecnie ofert." />
+                  <Alert
+                    type={a.amILeading ? 'success' : 'info'}
+                    showIcon
+                    message={
+                      a.amILeading
+                        ? 'Aukcja zakończona — prowadzisz'
+                        : a.myBestBid
+                          ? 'Aukcja zakończona — Twoja oferta została przebita'
+                          : 'Aukcja nie przyjmuje obecnie ofert'
+                    }
+                    description={
+                      a.myBestBid
+                        ? `Twoja najwyższa oferta: ${formatPLN(a.myBestBid)}. Oczekuje na decyzję importera.`
+                        : undefined
+                    }
+                  />
                 )}
               </>
             )}
