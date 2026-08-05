@@ -9,6 +9,7 @@ import { sendMailAsync, isEmailConfigured } from '../../core/email/mailer.js';
 import { wonEmail, auctionEndedLeaderEmail } from '../../core/email/templates.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { EventsService } from '../notifications/events.service.js';
+import { minNextBid as nextBidThreshold, DEFAULT_STEP } from '../../core/utils/bidding.js';
 import type { CreateAuctionInput, UpdateAuctionInput } from './auctions.schemas.js';
 
 /** Distinct id dealerów, którzy złożyli oferty w danej aukcji. */
@@ -49,12 +50,51 @@ async function highestBid(auctionId: string) {
   return bid;
 }
 
-const listingCard = {
+/**
+ * Karta pojazdu na liście dealera. Świadomie BEZ pełnego VIN-u i ceny zakupu
+ * importera — to dane, których dealer nie potrzebuje do licytacji, a które przed
+ * rozstrzygnięciem aukcji ujawniałyby zbyt wiele.
+ */
+const listingCardForDealer = {
   id: true, marka: true, model: true, wersja: true, rokProdukcji: true,
   przebieg: true, rodzajPaliwa: true, skrzyniaRodzaj: true, moc: true,
-  vin: true, cenaBrutto: true,
   photos: { where: { isMain: true }, take: 1, select: { url: true } },
 } as const;
+
+/** Karta pojazdu dla importera — pełne dane własnego towaru. */
+const listingCardForImporter = {
+  ...listingCardForDealer,
+  vin: true, cenaBrutto: true,
+} as const;
+
+/** VIN skrócony do ostatnich 6 znaków — pozwala rozróżnić egzemplarz, nie identyfikując go. */
+function maskVin(vin?: string | null): string | null {
+  if (!vin) return null;
+  return vin.length <= 6 ? vin : `${'•'.repeat(vin.length - 6)}${vin.slice(-6)}`;
+}
+
+/**
+ * Ogłoszenie w wersji dla dealera.
+ *
+ * Przed rozstrzygnięciem aukcji dealer nie widzi pełnego VIN-u, numeru rejestracyjnego
+ * ani cen zakupu importera — to dane, które nie są potrzebne do licytacji. Po wygraniu
+ * aukcji zwracamy komplet, bo są potrzebne do dokumentów.
+ */
+function listingForDealer(listing: any, revealFull: boolean) {
+  if (revealFull) {
+    return {
+      ...listing,
+      cenaBrutto: num(listing.cenaBrutto),
+      cenaNetto: num(listing.cenaNetto),
+      vat: num(listing.vat),
+    };
+  }
+  const {
+    vin, numerRejestracyjny, cenaNetto, cenaBrutto, vat, vatStawka, rodzajZakupu,
+    createdById, ...rest
+  } = listing;
+  return { ...rest, vin: maskVin(vin) };
+}
 
 export const AuctionsService = {
   // ─────────────────────── IMPORTER ───────────────────────
@@ -87,7 +127,7 @@ export const AuctionsService = {
         startAt: input.startAt ?? null,
         endAt: input.endAt ?? null,
         cenaWywolawcza: input.cenaWywolawcza ?? null,
-        minPostapienie: input.minPostapienie ?? 500,
+        minPostapienie: input.minPostapienie ?? DEFAULT_STEP,
         antiSnipingMinutes: input.antiSnipingMinutes ?? 5,
       },
     });
@@ -281,7 +321,7 @@ export const AuctionsService = {
     const auctions = await prisma.auction.findMany({
       orderBy: { createdAt: 'desc' },
       include: {
-        listing: { select: listingCard },
+        listing: { select: listingCardForImporter },
         _count: { select: { bids: true } },
       },
     });
@@ -358,7 +398,7 @@ export const AuctionsService = {
     const auctions = await prisma.auction.findMany({
       where: { status: { in: ['ACTIVE', 'SCHEDULED'] } },
       orderBy: { endAt: 'asc' },
-      include: { listing: { select: listingCard } },
+      include: { listing: { select: listingCardForDealer } },
     });
     const now = new Date();
     const result = [];
@@ -371,10 +411,8 @@ export const AuctionsService = {
         orderBy: { amount: 'desc' },
       });
       const currentHighest = top ? num(top.amount) : null;
-      const min = num(a.minPostapienie) ?? 500;
-      const minNextBid = currentHighest !== null
-        ? currentHighest + min
-        : num(a.cenaWywolawcza);
+      const min = num(a.minPostapienie) ?? DEFAULT_STEP;
+      const minNextBid = nextBidThreshold(num(a.cenaWywolawcza), min, currentHighest);
       result.push({
         id: a.id,
         status: eff,
@@ -386,7 +424,6 @@ export const AuctionsService = {
         amILeading: !!(top && myTop && top.id === myTop.id),
         listing: {
           ...a.listing,
-          cenaBrutto: num((a.listing as any).cenaBrutto),
           mainPhoto: (a.listing as any).photos?.[0]?.url ?? null,
         },
       });
@@ -420,8 +457,8 @@ export const AuctionsService = {
     });
     const myBidsCount = await prisma.bid.count({ where: { auctionId: id, dealerId } });
     const currentHighest = top ? num(top.amount) : null;
-    const min = num(auction.minPostapienie) ?? 500;
-    const minNextBid = currentHighest !== null ? currentHighest + min : num(auction.cenaWywolawcza);
+    const min = num(auction.minPostapienie) ?? DEFAULT_STEP;
+    const minNextBid = nextBidThreshold(num(auction.cenaWywolawcza), min, currentHighest);
 
     // Czy TEN dealer wygrał (po rozstrzygnięciu)?
     let iWon: boolean | null = null;
@@ -444,12 +481,7 @@ export const AuctionsService = {
       myBidsCount,
       amILeading: !!(top && myTop && top.id === myTop.id),
       iWon,
-      listing: {
-        ...auction.listing,
-        cenaBrutto: num((auction.listing as any).cenaBrutto),
-        cenaNetto: num((auction.listing as any).cenaNetto),
-        vat: num((auction.listing as any).vat),
-      },
+      listing: listingForDealer(auction.listing, iWon === true),
     };
   },
 

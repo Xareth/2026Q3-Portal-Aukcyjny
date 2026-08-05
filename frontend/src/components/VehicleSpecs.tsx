@@ -11,12 +11,19 @@ const money = (v: any) => (v === null || v === undefined ? null : Number(v));
 
 export default function VehicleSpecs({ listing }: { listing: any }) {
   const l = listing;
+  /**
+   * Część pól API nie zwraca dealerowi przed rozstrzygnięciem aukcji (ceny zakupu,
+   * nr rejestracyjny). Rozróżniamy `undefined` — pole nieudostępnione, wiersz znika —
+   * od `null`, czyli pola pustego w danych, które nadal pokazujemy jako „—".
+   */
+  const withheld = (v: any) => v === undefined;
+
   const items = [
     { label: 'Marka', children: l.marka },
     { label: 'Model', children: l.model },
     { label: 'Wersja', children: l.wersja || '—' },
-    { label: 'VIN', children: l.vin },
-    { label: 'Nr rejestracyjny', children: l.numerRejestracyjny || '—' },
+    { label: 'VIN', children: l.vin || '—' },
+    { label: 'Nr rejestracyjny', children: l.numerRejestracyjny || '—', hide: withheld(l.numerRejestracyjny) },
     { label: 'Rok produkcji', children: l.rokProdukcji || '—' },
     { label: 'Nadwozie', children: l.nadwozie || '—' },
     { label: 'Segment', children: l.segment || '—' },
@@ -36,10 +43,14 @@ export default function VehicleSpecs({ listing }: { listing: any }) {
     { label: 'Stan baterii', children: l.stanBaterii ? `${l.stanBaterii}%` : '—' },
     { label: 'Pojemność baterii', children: l.pojemnoscBaterii ? `${l.pojemnoscBaterii} kWh` : '—' },
     { label: 'Rodzaj baterii', children: l.rodzajBaterii || '—' },
-    { label: 'Rodzaj zakupu', children: l.rodzajZakupu || '—' },
-    { label: 'Cena netto', children: formatPLN(money(l.cenaNetto)) },
-    { label: 'Cena brutto', children: formatPLN(money(l.cenaBrutto)) },
-    { label: 'VAT', children: (l.vatStawka != null ? `${l.vatStawka}% ` : '') + (l.vat != null ? `(${formatPLN(money(l.vat))})` : '') || '—' },
+    { label: 'Rodzaj zakupu', children: l.rodzajZakupu || '—', hide: withheld(l.rodzajZakupu) },
+    { label: 'Cena netto', children: formatPLN(money(l.cenaNetto)), hide: withheld(l.cenaNetto) },
+    { label: 'Cena brutto', children: formatPLN(money(l.cenaBrutto)), hide: withheld(l.cenaBrutto) },
+    {
+      label: 'VAT',
+      children: (l.vatStawka != null ? `${l.vatStawka}% ` : '') + (l.vat != null ? `(${formatPLN(money(l.vat))})` : '') || '—',
+      hide: withheld(l.vat) && withheld(l.vatStawka),
+    },
     { label: 'Stan', children: l.czyPowypadkowy ? <Tag color="red">Powypadkowy</Tag> : <Tag color="green">Bezwypadkowy</Tag> },
   ];
 
@@ -48,7 +59,9 @@ export default function VehicleSpecs({ listing }: { listing: any }) {
       bordered
       size="small"
       column={{ xs: 1, sm: 2, lg: 3 }}
-      items={items.map((it, i) => ({ key: i, ...it }))}
+      items={items
+        .filter((it) => !('hide' in it && it.hide))
+        .map(({ hide, ...it }: any, i) => ({ key: i, ...it }))}
     />
   );
 }

@@ -53,7 +53,9 @@ export const EventsService = {
 
   /**
    * Historia publiczna (dla dealera) — bez pojedynczych ofert (BID), które
-   * ujawniałyby innych licytujących. Pokazuje zmiany ogłoszenia i zdarzenia cyklu.
+   * ujawniałyby innych licytujących, i bez `actorName`, które ujawniałoby
+   * zewnętrznym dealerom personalia pracowników importera. Pokazuje zmiany
+   * ogłoszenia i zdarzenia cyklu życia aukcji.
    */
   async listForAuctionPublic(auctionId: string) {
     const events = await prisma.auctionEvent.findMany({
@@ -64,7 +66,6 @@ export const EventsService = {
       id: e.id,
       type: e.type,
       message: e.message,
-      actorName: e.actorName,
       createdAt: e.createdAt,
     }));
   },
