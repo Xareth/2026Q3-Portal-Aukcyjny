@@ -15,6 +15,7 @@ const brandingSchema = z.object({
   contactPersonName: z.string().max(120).optional(),
   helpText: z.string().max(4000).optional(),
   regulamin: z.string().max(100000).optional(),
+  politykaPrywatnosci: z.string().max(100000).optional(),
 });
 
 const smtpSchema = z.object({
@@ -41,6 +42,11 @@ export const settingsRoutes: FastifyPluginAsync = async (app: FastifyInstance) =
   // Regulamin — publiczny odczyt (podgląd dla każdego zalogowanego i na logowaniu)
   app.get('/api/settings/regulamin', async () => {
     return SettingsService.getRegulamin();
+  });
+
+  // Polityka prywatności — publiczny odczyt (wymagana informacja RODO)
+  app.get('/api/settings/polityka-prywatnosci', async () => {
+    return SettingsService.getPolitykaPrywatnosci();
   });
 
   // Pełne ustawienia dla admina (SMTP z zamaskowanym hasłem)

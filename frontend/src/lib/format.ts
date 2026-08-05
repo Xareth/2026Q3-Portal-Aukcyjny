@@ -3,9 +3,47 @@
  */
 import type { AuctionStatus, BidOutcome } from '@/types';
 
+/**
+ * Kwota w złotych. Grosze pokazywane tylko wtedy, gdy faktycznie występują —
+ * dzięki temu nigdy nie wyświetlamy zaokrąglonej kwoty jako rzeczywistej.
+ * Po wprowadzeniu walidacji oferty kwoty aukcyjne są całkowite, ale w danych
+ * historycznych grosze mogą się jeszcze pojawić.
+ */
 export function formatPLN(value: number | null | undefined): string {
   if (value === null || value === undefined) return '—';
-  return new Intl.NumberFormat('pl-PL', { style: 'currency', currency: 'PLN', maximumFractionDigits: 0 }).format(value);
+  const hasGrosze = Math.abs(value - Math.round(value)) > 0.004;
+  return new Intl.NumberFormat('pl-PL', {
+    style: 'currency',
+    currency: 'PLN',
+    minimumFractionDigits: hasGrosze ? 2 : 0,
+    maximumFractionDigits: hasGrosze ? 2 : 0,
+  }).format(value);
+}
+
+/**
+ * Kwota do wpisania w pole formularza — ten sam separator dziesiętny co w prezentacji,
+ * bez symbolu waluty. Używane m.in. jako podpowiedź w polu oferty.
+ */
+export function formatAmountPlain(value: number | null | undefined): string {
+  if (value === null || value === undefined) return '';
+  const hasGrosze = !Number.isInteger(value);
+  return new Intl.NumberFormat('pl-PL', {
+    minimumFractionDigits: hasGrosze ? 2 : 0,
+    maximumFractionDigits: hasGrosze ? 2 : 0,
+  }).format(value);
+}
+
+/**
+ * Polska odmiana rzeczownika przez liczbę: 1 dzień, 2 dni, 5 dni.
+ * @param forms [liczba pojedyncza, liczba mnoga 2–4, liczba mnoga 5+]
+ */
+export function plural(n: number, forms: [string, string, string]): string {
+  const abs = Math.abs(n);
+  if (abs === 1) return forms[0];
+  const last = abs % 10;
+  const lastTwo = abs % 100;
+  if (last >= 2 && last <= 4 && (lastTwo < 12 || lastTwo > 14)) return forms[1];
+  return forms[2];
 }
 
 export function formatNumber(value: number | null | undefined, suffix = ''): string {
@@ -31,7 +69,7 @@ export function timeLeft(endAt: string | Date | null | undefined): string {
   const d = Math.floor(ms / 86400000);
   const h = Math.floor((ms % 86400000) / 3600000);
   const m = Math.floor((ms % 3600000) / 60000);
-  if (d > 0) return `${d} dni ${h} godz.`;
+  if (d > 0) return `${d} ${plural(d, ['dzień', 'dni', 'dni'])} ${h} godz.`;
   if (h > 0) return `${h} godz. ${m} min`;
   return `${m} min`;
 }

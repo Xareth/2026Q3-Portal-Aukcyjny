@@ -14,6 +14,7 @@ import {
   StopOutlined, RedoOutlined, InfoCircleOutlined, UserAddOutlined,
 } from '@ant-design/icons';
 import { fetcher } from '@/lib/swr';
+import { plural } from '@/lib/format';
 import api from '@/lib/api';
 import { useAuthStore } from '@/stores/authStore';
 import { pushActive, fireBrowserNotification } from '@/lib/push';
@@ -36,8 +37,9 @@ function ago(d: string): string {
   if (m < 1) return 'przed chwilą';
   if (m < 60) return `${m} min temu`;
   const h = Math.floor(m / 60);
-  if (h < 24) return `${h} godz. temu`;
-  return `${Math.floor(h / 24)} dni temu`;
+  if (h < 24) return `${h} ${plural(h, ['godzinę', 'godziny', 'godzin'])} temu`;
+  const days = Math.floor(h / 24);
+  return `${days} ${plural(days, ['dzień', 'dni', 'dni'])} temu`;
 }
 
 function typeIcon(type: string) {
@@ -58,8 +60,11 @@ export default function NotificationBell() {
   const { notification } = App.useApp();
   const user = useAuthStore((s) => s.user);
   const [open, setOpen] = useState(false);
+  // Backend zwraca domyślnie 30 pozycji; „Pokaż starsze" podnosi limit, żeby
+  // licznik nieprzeczytanych nigdy nie wskazywał na niedostępne powiadomienia.
+  const [limit, setLimit] = useState(30);
   const { data, isLoading, mutate } = useSWR<{ items: Notif[]; unreadCount: number }>(
-    user ? '/notifications' : null,
+    user ? `/notifications?limit=${limit}` : null,
     fetcher,
     { refreshInterval: 15000 },
   );
@@ -182,6 +187,16 @@ export default function NotificationBell() {
             </List.Item>
           )}
         />
+      )}
+      {items.length >= limit && limit < 100 && (
+        <Button
+          type="link"
+          size="small"
+          block
+          onClick={() => setLimit((l) => Math.min(l + 30, 100))}
+        >
+          Pokaż starsze
+        </Button>
       )}
     </div>
   );
