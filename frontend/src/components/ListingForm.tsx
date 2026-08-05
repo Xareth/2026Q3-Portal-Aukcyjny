@@ -101,8 +101,19 @@ export default function ListingForm({ initialValues, onSubmit, submitting, submi
       <Card size="small" title="Identyfikacja" style={cardStyle}>
         <Row gutter={16}>
           <Col {...col}>
-            <Form.Item name="vin" label="VIN" rules={[{ required: true, message: 'VIN jest wymagany' }]}>
-              <Input placeholder="WVWZZZ..." />
+            <Form.Item
+              name="vin"
+              label="VIN"
+              normalize={(v) => (v ?? '').toUpperCase().trim()}
+              rules={[
+                { required: true, message: 'VIN jest wymagany' },
+                {
+                  pattern: /^[A-HJ-NPR-Z0-9]{17}$/,
+                  message: 'VIN musi mieć 17 znaków (bez liter I, O, Q)',
+                },
+              ]}
+            >
+              <Input placeholder="WVWZZZ..." maxLength={17} />
             </Form.Item>
           </Col>
           <MakeModelFields />
@@ -110,7 +121,14 @@ export default function ListingForm({ initialValues, onSubmit, submitting, submi
             <Form.Item name="wersja" label="Wersja"><Input /></Form.Item>
           </Col>
           <Col {...col}>
-            <Form.Item name="numerRejestracyjny" label="Nr rejestracyjny"><Input /></Form.Item>
+            <Form.Item
+              name="numerRejestracyjny"
+              label="Nr rejestracyjny"
+              normalize={(v) => (v ?? '').toUpperCase()}
+              rules={[{ pattern: /^[A-Z0-9 ]{4,10}$/, message: 'Nieprawidłowy numer rejestracyjny' }]}
+            >
+              <Input maxLength={10} />
+            </Form.Item>
           </Col>
         </Row>
       </Card>
@@ -118,7 +136,7 @@ export default function ListingForm({ initialValues, onSubmit, submitting, submi
       <Card size="small" title="Rejestracja i przebieg" style={cardStyle}>
         <Row gutter={16}>
           <Col {...col}>
-            <Form.Item name="rokProdukcji" label="Rok produkcji"><InputNumber {...numberProps} min={1900} max={2100} /></Form.Item>
+            <Form.Item name="rokProdukcji" label="Rok produkcji"><InputNumber {...numberProps} min={1900} max={new Date().getFullYear() + 1} /></Form.Item>
           </Col>
           <Col {...col}>
             <Form.Item name="data1stRejestracji" label="Data pierwszej rejestracji">
@@ -131,7 +149,7 @@ export default function ListingForm({ initialValues, onSubmit, submitting, submi
             </Form.Item>
           </Col>
           <Col {...col}>
-            <Form.Item name="przebieg" label="Przebieg (km)"><InputNumber {...numberProps} min={0} /></Form.Item>
+            <Form.Item name="przebieg" label="Przebieg (km)"><InputNumber {...numberProps} min={0} max={2000000} /></Form.Item>
           </Col>
         </Row>
       </Card>
@@ -139,13 +157,13 @@ export default function ListingForm({ initialValues, onSubmit, submitting, submi
       <Card size="small" title="Silnik i napęd" style={cardStyle}>
         <Row gutter={16}>
           <Col {...col}>
-            <Form.Item name="silnikPojemnosc" label="Pojemność (cm³)"><InputNumber {...numberProps} min={0} /></Form.Item>
+            <Form.Item name="silnikPojemnosc" label="Pojemność (cm³)"><InputNumber {...numberProps} min={0} max={20000} /></Form.Item>
           </Col>
           <Col {...col}>
             <Form.Item name="silnikNazwa" label="Nazwa silnika"><Input /></Form.Item>
           </Col>
           <Col {...col}>
-            <Form.Item name="moc" label="Moc (KM)"><InputNumber {...numberProps} min={0} /></Form.Item>
+            <Form.Item name="moc" label="Moc (KM)"><InputNumber {...numberProps} min={0} max={2000} /></Form.Item>
           </Col>
           <Col {...col}>
             <Form.Item name="rodzajPaliwa" label="Rodzaj paliwa">
@@ -236,10 +254,10 @@ export default function ListingForm({ initialValues, onSubmit, submitting, submi
             </Form.Item>
           </Col>
           <Col {...col}>
-            <Form.Item name="liczbaMiejsc" label="Liczba miejsc"><InputNumber {...numberProps} min={0} /></Form.Item>
+            <Form.Item name="liczbaMiejsc" label="Liczba miejsc"><InputNumber {...numberProps} min={1} max={100} /></Form.Item>
           </Col>
           <Col {...col}>
-            <Form.Item name="liczbaDrzwi" label="Liczba drzwi"><InputNumber {...numberProps} min={0} /></Form.Item>
+            <Form.Item name="liczbaDrzwi" label="Liczba drzwi"><InputNumber {...numberProps} min={1} max={10} /></Form.Item>
           </Col>
           <Col {...col}>
             <Form.Item name="czyPowypadkowy" label="Powypadkowy" valuePropName="checked"><Switch /></Form.Item>

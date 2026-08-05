@@ -116,7 +116,9 @@ function SetPasswordInner() {
                 name="newPassword"
                 rules={[
                   { required: true, message: 'Podaj hasło' },
-                  { min: 6, message: 'Hasło musi mieć co najmniej 6 znaków' },
+                  { min: 10, message: 'Hasło musi mieć co najmniej 10 znaków' },
+              { pattern: /\p{L}/u, message: 'Hasło musi zawierać co najmniej jedną literę' },
+              { pattern: /\d/, message: 'Hasło musi zawierać co najmniej jedną cyfrę' },
                 ]}
               >
                 <Input.Password

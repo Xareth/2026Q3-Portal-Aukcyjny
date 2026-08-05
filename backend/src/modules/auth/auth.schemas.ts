@@ -1,38 +1,42 @@
 import { z } from 'zod';
+import {
+  plainText, optionalPlainText, passwordSchema,
+  optionalNipSchema, optionalPhoneSchema,
+} from '../../core/utils/validators.js';
 
 export const loginSchema = z.object({
-  email: z.string().email('Nieprawidłowy adres e-mail'),
+  email: z.string().trim().toLowerCase().email('Nieprawidłowy adres e-mail'),
   password: z.string().min(1, 'Hasło jest wymagane'),
 });
 
 export const registerDealerSchema = z.object({
-  email: z.string().email('Nieprawidłowy adres e-mail'),
-  password: z.string().min(6, 'Hasło musi mieć min. 6 znaków'),
-  fullName: z.string().min(2, 'Imię i nazwisko jest wymagane'),
-  companyName: z.string().min(2, 'Nazwa firmy jest wymagana'),
-  nip: z.string().min(10, 'NIP musi mieć 10 cyfr').max(13).optional(),
-  phone: z.string().optional(),
+  email: z.string().trim().toLowerCase().email('Nieprawidłowy adres e-mail'),
+  password: passwordSchema,
+  fullName: plainText(2, 120, 'Imię i nazwisko'),
+  companyName: plainText(2, 160, 'Nazwa firmy'),
+  nip: optionalNipSchema,
+  phone: optionalPhoneSchema,
 });
 
 export const changePasswordSchema = z.object({
   currentPassword: z.string().min(1, 'Podaj aktualne hasło'),
-  newPassword: z.string().min(6, 'Nowe hasło musi mieć min. 6 znaków'),
+  newPassword: passwordSchema,
 });
 
 export const updateProfileSchema = z.object({
-  fullName: z.string().min(2, 'Imię i nazwisko jest wymagane').optional(),
-  phone: z.string().nullable().optional(),
-  companyName: z.string().nullable().optional(),
-  nip: z.string().nullable().optional(),
+  fullName: plainText(2, 120, 'Imię i nazwisko').optional(),
+  phone: optionalPhoneSchema,
+  companyName: optionalPlainText(160, 'Nazwa firmy'),
+  nip: optionalNipSchema,
 });
 
 export const forgotPasswordSchema = z.object({
-  email: z.string().email('Nieprawidłowy adres e-mail'),
+  email: z.string().trim().toLowerCase().email('Nieprawidłowy adres e-mail'),
 });
 
 export const setPasswordSchema = z.object({
   token: z.string().min(10, 'Nieprawidłowy token'),
-  newPassword: z.string().min(6, 'Hasło musi mieć min. 6 znaków'),
+  newPassword: passwordSchema,
 });
 
 export type LoginInput = z.infer<typeof loginSchema>;

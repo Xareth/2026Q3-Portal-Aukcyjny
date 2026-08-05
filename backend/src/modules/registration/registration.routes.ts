@@ -37,6 +37,6 @@ export const registrationRoutes: FastifyPluginAsync = async (app: FastifyInstanc
   app.post('/api/registration-requests/:id/reject', { preHandler: [verifyAuth, requireAdmin] }, async (request) => {
     const { id } = request.params as { id: string };
     const { note } = rejectSchema.parse((request.body as any) ?? {});
-    return RegistrationService.reject(id, request.authUser!.id, note);
+    return RegistrationService.reject(id, request.authUser!.id, note ?? undefined);
   });
 };

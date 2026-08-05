@@ -114,7 +114,12 @@ export default function ProfilePage() {
                 <Input.Password autoComplete="current-password" />
               </Form.Item>
               <Divider style={{ margin: '8px 0 16px' }} />
-              <Form.Item name="newPassword" label="Nowe hasło" rules={[{ required: true, min: 6, message: 'Min. 6 znaków' }]}>
+              <Form.Item name="newPassword" label="Nowe hasło" rules={[
+                { required: true, message: 'Podaj nowe hasło' },
+                { min: 10, message: 'Hasło musi mieć co najmniej 10 znaków' },
+                { pattern: /\p{L}/u, message: 'Hasło musi zawierać co najmniej jedną literę' },
+                { pattern: /\d/, message: 'Hasło musi zawierać co najmniej jedną cyfrę' },
+              ]}>
                 <Input.Password autoComplete="new-password" />
               </Form.Item>
               <Form.Item
