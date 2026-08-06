@@ -16,6 +16,11 @@
  *
  * Wykonanie: dołóż POTWIERDZAM=TAK
  * Dopisanie do ogłoszeń, które już mają zdjęcia: dołóż NADPISZ=TAK
+ * Zastąpienie istniejących zdjęć (kasuje stare): dołóż ZASTAP=TAK
+ *
+ * Gdy prefiksy plików nie odpowiadają identyfikatorom ogłoszeń, można rozdać
+ * zestawy po kolei — bez związku z konkretnym pojazdem: LOSOWO=TAK.
+ * Wskazane ogłoszenia lub aukcje można pominąć: POMIN=prefiks1,prefiks2
  */
 import fs from 'fs';
 import path from 'path';
@@ -26,6 +31,10 @@ const HASLO = process.env.PORTAL_PASSWORD;
 const KATALOG = process.env.ZDJECIA_DIR;
 const NA_ZYWO = process.env.POTWIERDZAM === 'TAK';
 const DOPISUJ = process.env.NADPISZ === 'TAK';
+const ZASTAP = process.env.ZASTAP === 'TAK';
+const LOSOWO = process.env.LOSOWO === 'TAK';
+/** Prefiksy identyfikatorów ogłoszeń/aukcji, których nie ruszamy. */
+const POMIN = (process.env.POMIN || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
 
 /** Typy zdjęć pomijane — ujawniają numer VIN. */
 const POMIJANE = ['VIN'];
@@ -95,6 +104,14 @@ async function pobierzOgloszenia() {
   return Array.isArray(dane) ? dane : (dane.items ?? []);
 }
 
+async function usunZdjecia(listingId) {
+  const res = await api(`/listings/${listingId}/photos`);
+  if (!res.ok) return 0;
+  const zdjecia = await res.json();
+  for (const z of zdjecia) await api(`/photos/${z.id}`, { method: 'DELETE' });
+  return zdjecia.length;
+}
+
 async function wgrajZdjecia(listingId, katalog, pliki) {
   const form = new FormData();
   for (const { nazwa } of pliki) {
@@ -145,20 +162,47 @@ async function main() {
     if (bezDopasowania.length > 8) console.log(`   … i ${bezDopasowania.length - 8} więcej`);
   }
 
-  if (!dopasowane.length) {
+  if (!dopasowane.length && !LOSOWO) {
     console.log('');
     console.log('Żaden prefiks pliku nie odpowiada identyfikatorowi ogłoszenia.');
     console.log('Prefiksy pochodzą więc z innego systemu — potrzebne jest jawne przypisanie');
-    console.log('pojazd → ogłoszenie. Przekaż mapowanie, a skrypt zostanie o nie rozszerzony.');
+    console.log('pojazd → ogłoszenie. Przekaż mapowanie albo uruchom z LOSOWO=TAK,');
+    console.log('żeby rozdać zestawy zdjęć po kolei, bez związku z konkretnym pojazdem.');
     return;
+  }
+
+  if (LOSOWO) {
+    // Rozdanie „na ślepo": zestaw N trafia do ogłoszenia N. Zdjęcia NIE przedstawiają
+    // wtedy pojazdu z ogłoszenia — to materiał poglądowy do testów interfejsu.
+    // POMIN dopasowuje się i do identyfikatora ogłoszenia, i do identyfikatora jego
+    // aukcji — w interfejsie widoczny jest zwykle ten drugi (jest w adresie strony).
+    const pomijany = (l) => POMIN.some((p) =>
+      l.id.toLowerCase().startsWith(p) || (l.auction?.id ?? '').toLowerCase().startsWith(p));
+    const pominiete = ogloszenia.filter(pomijany);
+    const cele = ogloszenia.filter((l) => !pomijany(l));
+    const zestawy = [...grupy.entries()];
+    dopasowane.length = 0;
+    for (let i = 0; i < Math.min(cele.length, zestawy.length); i++) {
+      dopasowane.push({ prefiks: zestawy[i][0], pliki: zestawy[i][1], listing: cele[i] });
+    }
+    console.log('');
+    console.log(`TRYB LOSOWY — zestawy rozdane po kolei: ${dopasowane.length}`);
+    if (pominiete.length) {
+      console.log(`Pominięte na życzenie (POMIN): ${pominiete.map((l) => `${l.marka} ${l.model} [${l.id.slice(0, 8)}]`).join(', ')}`);
+    }
+    if (zestawy.length > cele.length) {
+      console.log(`Niewykorzystanych zestawów zdjęć: ${zestawy.length - cele.length}`);
+    }
+    console.log('UWAGA: zdjęcia nie przedstawiają pojazdów z ogłoszeń — to materiał poglądowy.');
   }
 
   console.log('');
   for (const d of dopasowane) {
     const maZdjecia = (d.listing.photos?.length ?? d.listing._count?.photos ?? 0) > 0;
-    const pomin = maZdjecia && !DOPISUJ;
+    const pomin = maZdjecia && !DOPISUJ && !ZASTAP;
     const etykieta = `${d.listing.marka} ${d.listing.model}`.slice(0, 32).padEnd(32);
-    console.log(`  ${d.prefiks}  ${etykieta} ${String(d.pliki.length).padStart(2)} zdjęć${pomin ? '  → pomijam (ma już zdjęcia)' : ''}`);
+    const uwaga = pomin ? '  → pomijam (ma już zdjęcia)' : (maZdjecia && ZASTAP ? '  → zastąpi istniejące' : '');
+    console.log(`  ${d.prefiks}  ${etykieta} ${String(d.pliki.length).padStart(2)} zdjęć${uwaga}`);
   }
 
   if (!NA_ZYWO) {
@@ -172,8 +216,9 @@ async function main() {
   let bledy = 0;
   for (const d of dopasowane) {
     const maZdjecia = (d.listing.photos?.length ?? d.listing._count?.photos ?? 0) > 0;
-    if (maZdjecia && !DOPISUJ) continue;
+    if (maZdjecia && !DOPISUJ && !ZASTAP) continue;
     try {
+      if (maZdjecia && ZASTAP) await usunZdjecia(d.listing.id);
       await wgrajZdjecia(d.listing.id, KATALOG, d.pliki);
       wgrane += d.pliki.length;
       console.log(`  ✓ ${d.listing.marka} ${d.listing.model} — ${d.pliki.length} zdjęć`);
