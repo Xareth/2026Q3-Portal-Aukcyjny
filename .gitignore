@@ -12,3 +12,9 @@ tsconfig.tsbuildinfo
 next-env.d.ts
 prisma/dev.db
 tmp/
+
+# Zdjęcia pojazdów — materiał lokalny/poglądowy, nie trafia do repozytorium
+zdjecia/
+
+# Dokumenty robocze (np. podsumowania audytu)
+*.docx
