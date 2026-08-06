@@ -141,3 +141,15 @@ body {
   outline: 2px solid #0a84ff;
   outline-offset: 2px;
 }
+
+/* Pełnoekranowy podgląd galerii (Ant Image).
+   Domyślna maska to rgba(0,0,0,0.45) — prześwitywała przez nią strona pod spodem,
+   przez co zdjęcia sprawiały wrażenie nachodzących na siebie. Przyciemniamy tło.
+   Antd ogranicza też zdjęcie do max-height: 70% — podnosimy limit, by było większe. */
+.ant-image-preview-mask {
+  background-color: rgba(0, 0, 0, 0.92) !important;
+}
+.ant-image-preview-img {
+  max-width: 94vw !important;
+  max-height: 88vh !important;
+}
