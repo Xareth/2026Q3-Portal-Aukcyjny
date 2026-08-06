@@ -175,11 +175,32 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                 ],
               }}
             >
-              <Button type="text" style={{ height: 'auto', padding: '4px 8px' }}>
-                <Avatar size="small" icon={<UserOutlined />} style={{ marginRight: 8 }} />
-                <span>
-                  <Text strong style={{ display: 'block', lineHeight: 1.1 }}>{user.fullName}</Text>
-                  {user.companyName && <Text type="secondary" style={{ fontSize: 12 }}>{user.companyName}</Text>}
+              {/*
+                Ant Design nadaje elementowi Header `line-height: 64px`. Bez własnej
+                wartości dziedziczył ją dwuwierszowy blok użytkownika: nazwisko
+                wychodziło ponad pasek, a nazwa firmy spadała pod niego.
+                Stąd jawne `lineHeight` i przycinanie długich nazw wielokropkiem.
+              */}
+              <Button
+                type="text"
+                style={{
+                  height: 'auto', padding: '4px 8px', lineHeight: 1.25,
+                  display: 'flex', alignItems: 'center', maxWidth: 240,
+                }}
+              >
+                <Avatar size="small" icon={<UserOutlined />} style={{ marginRight: 8, flexShrink: 0 }} />
+                <span
+                  style={{
+                    display: 'flex', flexDirection: 'column', alignItems: 'flex-start',
+                    lineHeight: 1.25, minWidth: 0, overflow: 'hidden',
+                  }}
+                >
+                  <Text strong style={{ lineHeight: 1.25, maxWidth: 180 }} ellipsis>{user.fullName}</Text>
+                  {user.companyName && (
+                    <Text type="secondary" style={{ fontSize: 12, lineHeight: 1.25, maxWidth: 180 }} ellipsis>
+                      {user.companyName}
+                    </Text>
+                  )}
                 </span>
               </Button>
             </Dropdown>

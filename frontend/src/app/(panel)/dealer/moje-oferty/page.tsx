@@ -62,7 +62,7 @@ export default function MyBidsPage() {
       title: '',
       key: 'action',
       render: (_: any, r: any) => (
-        <Button size="small" onClick={() => router.push(`/dealer/aukcje/${r.auctionId}`)}>Otwórz</Button>
+        <Button size="small" onClick={() => router.push(`/dealer/aukcje/${r.auctionId}?wroc=oferty`)}>Otwórz</Button>
       ),
     },
   ];

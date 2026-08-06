@@ -2,7 +2,7 @@
 
 import React, { useState, use, useEffect, useRef } from 'react';
 import useSWR from 'swr';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import {
   Row, Col, Card, Tag, Typography, Statistic, Button, InputNumber, Divider,
   Spin, Alert, App, Descriptions, Result, Tabs,
@@ -24,7 +24,14 @@ const { Title, Text } = Typography;
 export default function DealerAuctionDetail({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const router = useRouter();
+  const searchParams = useSearchParams();
   const { message } = App.useApp();
+
+  // Na tę stronę wchodzi się z dwóch list: „Aktywne aukcje" i „Moje oferty".
+  // Bez tego powrót zawsze prowadził na listę aukcji, gubiąc kontekst tej drugiej.
+  const zOfert = searchParams.get('wroc') === 'oferty';
+  const powrotHref = zOfert ? '/dealer/moje-oferty' : '/dealer/aukcje';
+  const powrotLabel = zOfert ? 'Wróć do moich ofert' : 'Wróć do aukcji';
   const { data, error, isLoading, mutate } = useSWR(`/auctions/${id}/view`, fetcher, { refreshInterval: 10000 });
   const { data: history } = useSWR(`/auctions/${id}/public-history`, fetcher, { refreshInterval: 15000 });
   const [amount, setAmount] = useState<number | null>(null);
@@ -76,8 +83,8 @@ export default function DealerAuctionDetail({ params }: { params: Promise<{ id: 
 
   return (
     <div>
-      <Button icon={<ArrowLeftOutlined />} type="text" onClick={() => router.push('/dealer/aukcje')} style={{ marginBottom: 12 }}>
-        Wróć do aukcji
+      <Button icon={<ArrowLeftOutlined />} type="text" onClick={() => router.push(powrotHref)} style={{ marginBottom: 12 }}>
+        {powrotLabel}
       </Button>
 
       {error && (
