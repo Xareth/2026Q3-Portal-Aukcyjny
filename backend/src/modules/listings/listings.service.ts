@@ -2,11 +2,12 @@
  * Opis: CRUD ogłoszeń pojazdów wraz z wartościami wyposażenia. Warstwa importera.
  */
 import fs from 'fs';
+import path from 'path';
 import { prisma } from '../../core/database/client.js';
 import { NotFoundError, BadRequestError, ConflictError } from '../../core/exceptions/ApiError.js';
 import { effectiveStatus } from '../auctions/auctions.service.js';
 import { logAuctionChangeForListing } from '../../core/utils/auctionActivity.js';
-import { listingUploadDir, attachmentDir, damageUploadDir } from '../../core/utils/uploads.js';
+import { listingUploadDir, attachmentDir, damageUploadDir, UPLOADS_DIR } from '../../core/utils/uploads.js';
 import type { CreateListingInput, UpdateListingInput } from './listings.schemas.js';
 
 type EquipmentValue = { fieldId: string; value: string };
@@ -316,16 +317,36 @@ export const ListingsService = {
     return prisma.listing.update({ where: { id }, data: { status }, include: listingInclude });
   },
 
-  async remove(id: string) {
+  /**
+   * Usuwa ogłoszenie wraz z aukcją, zdjęciami, szkodami i załącznikami.
+   *
+   * `force` (tylko ADMIN) pozwala skasować też ogłoszenie z aukcją, na którą
+   * złożono oferty — inaczej takiego pojazdu nie da się zdjąć z portalu bez
+   * dostępu do bazy.
+   */
+  async remove(id: string, opts: { force?: boolean } = {}) {
     const existing = await prisma.listing.findUnique({ where: { id }, include: { auction: { include: { bids: true } } } });
     if (!existing) throw new NotFoundError('Nie znaleziono ogłoszenia.');
-    if (existing.auction && existing.auction.bids.length > 0) {
+    if (existing.auction && existing.auction.bids.length > 0 && !opts.force) {
       throw new BadRequestError('Nie można usunąć ogłoszenia z aukcją, która ma złożone oferty. Zarchiwizuj je zamiast usuwać.');
     }
     // Rekordy znikają kaskadowo, ale pliki na dysku zostawały sierotami — nadal
     // do pobrania po znanym URL-u. Kasujemy katalogi galerii, dokumentów szkodowych
     // i załączników tego ogłoszenia.
     const szkody = await prisma.listingDamage.findMany({ where: { listingId: id }, select: { id: true } });
+
+    if (existing.auction) {
+      // Auction.awardedBidId wskazuje na Bid, a Bid kaskaduje z Auction — cykl,
+      // na którym Postgres potrafi się wyłożyć. Zwalniamy referencję wcześniej.
+      await prisma.auction.update({
+        where: { id: existing.auction.id },
+        data: { awardedBidId: null, awardedById: null, awardedAt: null },
+      });
+      // Powiadomienia trzymają tylko luźne auctionId (bez klucza obcego), więc
+      // po kaskadzie zostałyby jako linki donikąd.
+      await prisma.notification.deleteMany({ where: { auctionId: existing.auction.id } });
+    }
+
     await prisma.listing.delete({ where: { id } });
 
     for (const katalog of [listingUploadDir(id), attachmentDir(id)]) {
@@ -335,5 +356,56 @@ export const ListingsService = {
       try { fs.rmSync(damageUploadDir(d.id), { recursive: true, force: true }); } catch { /* jw. */ }
     }
     return { ok: true };
+  },
+
+  /** Liczby rekordów, które zniknęłyby przy czyszczeniu portalu z pojazdów. */
+  async purgeStats() {
+    return {
+      ogloszenia: await prisma.listing.count(),
+      aukcje: await prisma.auction.count(),
+      oferty: await prisma.bid.count(),
+      zdjecia: await prisma.photo.count(),
+      szkody: await prisma.listingDamage.count(),
+      zalaczniki: await prisma.listingAttachment.count(),
+    };
+  },
+
+  /**
+   * Kasuje WSZYSTKIE pojazdy z portalu: ogłoszenia, aukcje, oferty, zdarzenia,
+   * zdjęcia, szkody i załączniki wraz z plikami na dysku. Konta, słowniki,
+   * marki/modele, definicje wyposażenia i branding zostają nietknięte.
+   *
+   * Operacja nieodwracalna — dostępna tylko dla ADMIN-a i tylko z jawnym
+   * potwierdzeniem w treści żądania.
+   */
+  async purgeAll() {
+    // Kolejność jak przy pojedynczym usuwaniu: najpierw zwalniamy awardedBidId.
+    await prisma.auction.updateMany({ data: { awardedBidId: null, awardedById: null, awardedAt: null } });
+
+    const aukcje = await prisma.auction.findMany({ select: { id: true } });
+    const idAukcji = aukcje.map((a) => a.id);
+
+    const usunieto = {
+      oferty: (await prisma.bid.deleteMany({})).count,
+      zdarzenia: (await prisma.auctionEvent.deleteMany({})).count,
+      powiadomienia: idAukcji.length
+        ? (await prisma.notification.deleteMany({ where: { auctionId: { in: idAukcji } } })).count
+        : 0,
+      aukcje: (await prisma.auction.deleteMany({})).count,
+      zdjeciaSzkod: (await prisma.damagePhoto.deleteMany({})).count,
+      szkody: (await prisma.listingDamage.deleteMany({})).count,
+      zdjecia: (await prisma.photo.deleteMany({})).count,
+      zalaczniki: (await prisma.listingAttachment.deleteMany({})).count,
+      wyposazenie: (await prisma.listingEquipment.deleteMany({})).count,
+      ogloszenia: (await prisma.listing.deleteMany({})).count,
+    };
+
+    // Katalog brandingu (logo, favicon) zostaje — nie należy do pojazdów.
+    for (const katalog of ['listings', 'damages', 'attachments']) {
+      const sciezka = path.join(UPLOADS_DIR, katalog);
+      try { fs.rmSync(sciezka, { recursive: true, force: true }); } catch { /* pliki są wtórne wobec bazy */ }
+    }
+
+    return usunieto;
   },
 };

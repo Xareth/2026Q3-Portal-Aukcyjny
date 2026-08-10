@@ -9,9 +9,12 @@ import {
   setEquipmentSchema,
   listingStatusEnum,
 } from './listings.schemas.js';
-import { verifyAuth, requireImporter } from '../../core/middlewares/auth.js';
-import { BadRequestError } from '../../core/exceptions/ApiError.js';
+import { verifyAuth, requireImporter, requireAdmin } from '../../core/middlewares/auth.js';
+import { BadRequestError, ForbiddenError } from '../../core/exceptions/ApiError.js';
 import { z } from 'zod';
+
+/** Hasło potwierdzające skasowanie wszystkich pojazdów (POST /api/listings/purge). */
+const POTWIERDZENIE_CZYSZCZENIA = 'USUN-WSZYSTKO';
 
 export const listingsRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
   app.get('/api/listings', { preHandler: [verifyAuth, requireImporter] }, async (request) => {
@@ -57,8 +60,33 @@ export const listingsRoutes: FastifyPluginAsync = async (app: FastifyInstance) =
     return ListingsService.setStatus(id, status);
   });
 
+  // Podgląd czyszczenia: ile pojazdów i powiązanych rekordów zniknie.
+  app.get('/api/listings/purge', { preHandler: [verifyAuth, requireAdmin] }, async () => {
+    return { doUsuniecia: await ListingsService.purgeStats(), potwierdzenie: POTWIERDZENIE_CZYSZCZENIA };
+  });
+
+  // Skasowanie wszystkich pojazdów naraz. Nieodwracalne, dlatego wymaga ADMIN-a
+  // i jawnego potwierdzenia w treści żądania — nie da się tego wywołać przypadkiem.
+  app.post('/api/listings/purge', { preHandler: [verifyAuth, requireAdmin] }, async (request) => {
+    const { potwierdzenie } = z.object({ potwierdzenie: z.string() }).parse(request.body ?? {});
+    if (potwierdzenie !== POTWIERDZENIE_CZYSZCZENIA) {
+      throw new BadRequestError(`Operacja nieodwracalna — wymagane potwierdzenie: {"potwierdzenie":"${POTWIERDZENIE_CZYSZCZENIA}"}.`);
+    }
+    const przed = await ListingsService.purgeStats();
+    const usunieto = await ListingsService.purgeAll();
+    request.log.warn({ actor: request.authUser?.email, przed, usunieto }, 'Wyczyszczono wszystkie pojazdy z portalu');
+    return { ok: true, usunieto };
+  });
+
   app.delete('/api/listings/:id', { preHandler: [verifyAuth, requireImporter] }, async (request) => {
     const { id } = request.params as { id: string };
-    return ListingsService.remove(id);
+    const { force } = request.query as { force?: string };
+    // Wymuszone usunięcie kasuje też złożone oferty — to już zmiana historii
+    // licytacji, więc zastrzeżone dla ADMIN-a.
+    const wymus = force === 'true' || force === '1';
+    if (wymus && request.authUser!.role !== 'ADMIN') {
+      throw new ForbiddenError('Usunięcie ogłoszenia z ofertami wymaga roli ADMIN.');
+    }
+    return ListingsService.remove(id, { force: wymus });
   });
 };
