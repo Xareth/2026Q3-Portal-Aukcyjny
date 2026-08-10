@@ -78,6 +78,17 @@ export const UsersService = {
     const user = await prisma.user.findUnique({ where: { id } });
     if (!user) throw new NotFoundError('Nie znaleziono użytkownika.');
 
+    // Konto techniczne ma pozostać aktywnym adminem pod znanym adresem — inaczej
+    // przestaje być drogą odzyskania dostępu, a o tym, że przestało, nikt się nie dowie
+    // do momentu, w którym będzie potrzebne.
+    if (user.isProtected) {
+      if (input.isActive === false) throw new BadRequestError('Konta technicznego nie można dezaktywować.');
+      if (input.role !== undefined && input.role !== 'ADMIN') {
+        throw new BadRequestError('Konto techniczne musi zachować rolę ADMIN.');
+      }
+      // Adresu nie sprawdzamy — updateUserSchema w ogóle nie pozwala zmienić e-maila.
+    }
+
     // Portal bez aktywnego administratora nie da się już odzyskać przez interfejs:
     // nie ma komu przywrócić roli ani odblokować konta.
     const odbieraAdmina = user.role === 'ADMIN'
@@ -106,6 +117,9 @@ export const UsersService = {
     if (id === currentUserId) throw new BadRequestError('Nie możesz usunąć własnego konta.');
     const user = await prisma.user.findUnique({ where: { id }, include: { bids: true } });
     if (!user) throw new NotFoundError('Nie znaleziono użytkownika.');
+    if (user.isProtected) {
+      throw new BadRequestError('To konto techniczne — nie można go usunąć. Służy do odzyskania dostępu do portalu.');
+    }
     // Jeśli dealer ma oferty — dezaktywujemy zamiast twardo usuwać (spójność historii aukcji).
     if (user.bids.length > 0) {
       await prisma.user.update({ where: { id }, data: { isActive: false } });

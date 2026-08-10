@@ -44,6 +44,12 @@ model User {
   role        Role     @default(DEALER)
   isActive    Boolean  @default(true)
 
+  // Konto techniczne (break-glass). Nie da się go usunąć, dezaktywować ani
+  // pozbawić roli ADMIN przez panel i API — służy do odzyskania dostępu, gdy
+  // zwykłe konta administratorów zostaną skasowane lub zablokowane.
+  // Zakładane i pilnowane przy starcie backendu z TECHNICAL_EMAIL/TECHNICAL_PASSWORD.
+  isProtected Boolean  @default(false)
+
   // Numer pokolenia sesji. Każde wylogowanie i zmiana hasła podbija tę wartość,
   // co unieważnia wszystkie wcześniej wydane tokeny — bez tego wylogowanie kasowało
   // tylko ciasteczko w przeglądarce, a sam token pozostawał ważny aż do wygaśnięcia.

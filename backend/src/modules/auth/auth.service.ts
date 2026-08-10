@@ -23,6 +23,7 @@ export function publicUser(u: any) {
     fullName: u.fullName,
     role: u.role,
     isActive: u.isActive,
+    isProtected: u.isProtected ?? false,
     companyName: u.companyName,
     nip: u.nip,
     phone: u.phone,

@@ -4,12 +4,12 @@ import React, { useState } from 'react';
 import useSWR from 'swr';
 import {
   Table, Tag, Typography, Spin, Alert, Button, App, Segmented, Space,
-  Modal, Form, Input, Select, Switch, Popconfirm, Upload, Badge, Tabs, Empty,
+  Modal, Form, Input, Select, Switch, Popconfirm, Upload, Badge, Tabs, Empty, Tooltip,
 } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import {
   PlusOutlined, EditOutlined, KeyOutlined, DeleteOutlined, MailOutlined,
-  DownloadOutlined, UploadOutlined, CheckOutlined, CloseOutlined,
+  DownloadOutlined, UploadOutlined, CheckOutlined, CloseOutlined, LockOutlined,
 } from '@ant-design/icons';
 import { fetcher } from '@/lib/swr';
 import api, { apiError } from '@/lib/api';
@@ -26,6 +26,8 @@ interface User {
   fullName: string;
   role: Role;
   isActive: boolean;
+  /** Konto techniczne — nie do usunięcia ani dezaktywacji (odzyskiwanie dostępu). */
+  isProtected?: boolean;
   companyName: string;
   nip: string;
   phone: string;
@@ -324,8 +326,12 @@ export default function UsersPage() {
       title: 'Status',
       dataIndex: 'isActive',
       key: 'isActive',
-      render: (active: boolean) =>
-        active ? <Tag color="green">Aktywny</Tag> : <Tag color="default">Nieaktywny</Tag>,
+      render: (active: boolean, u) => (
+        <Space size={4}>
+          {active ? <Tag color="green">Aktywny</Tag> : <Tag color="default">Nieaktywny</Tag>}
+          {u.isProtected && <Tag color="gold">Techniczne</Tag>}
+        </Space>
+      ),
     },
     {
       title: 'Utworzono',
@@ -347,18 +353,28 @@ export default function UsersPage() {
           <Button size="small" icon={<MailOutlined />} onClick={() => resendInvite(u)}>
             Wyślij zaproszenie ponownie
           </Button>
-          <Popconfirm
-            title="Usunąć użytkownika?"
-            description="Tej operacji nie można cofnąć."
-            okText="Usuń"
-            cancelText="Anuluj"
-            okButtonProps={{ danger: true }}
-            onConfirm={() => remove(u)}
-          >
-            <Button size="small" danger icon={<DeleteOutlined />}>
-              Usuń
-            </Button>
-          </Popconfirm>
+          {u.isProtected ? (
+            // Konto techniczne — API i tak odmówi usunięcia, ale przycisk kuszący
+            // do kliknięcia tylko myli. Zamiast niego wyjaśnienie, czemu go nie ma.
+            <Tooltip title="Konto techniczne służy do odzyskania dostępu do portalu — nie można go usunąć ani dezaktywować.">
+              <Button size="small" disabled icon={<LockOutlined />}>
+                Chronione
+              </Button>
+            </Tooltip>
+          ) : (
+            <Popconfirm
+              title="Usunąć użytkownika?"
+              description="Tej operacji nie można cofnąć."
+              okText="Usuń"
+              cancelText="Anuluj"
+              okButtonProps={{ danger: true }}
+              onConfirm={() => remove(u)}
+            >
+              <Button size="small" danger icon={<DeleteOutlined />}>
+                Usuń
+              </Button>
+            </Popconfirm>
+          )}
         </Space>
       ),
     },
@@ -565,8 +581,9 @@ export default function UsersPage() {
             name="role"
             label="Rola"
             rules={[{ required: true, message: 'Wybierz rolę' }]}
+            extra={editing?.isProtected ? 'Konto techniczne zawsze pozostaje administratorem.' : undefined}
           >
-            <Select options={ROLE_OPTIONS} />
+            <Select options={ROLE_OPTIONS} disabled={editing?.isProtected} />
           </Form.Item>
           <Form.Item name="companyName" label="Firma">
             <Input />
@@ -577,8 +594,13 @@ export default function UsersPage() {
           <Form.Item name="phone" label="Telefon">
             <Input />
           </Form.Item>
-          <Form.Item name="isActive" label="Aktywny" valuePropName="checked">
-            <Switch />
+          <Form.Item
+            name="isActive"
+            label="Aktywny"
+            valuePropName="checked"
+            extra={editing?.isProtected ? 'Konta technicznego nie można dezaktywować — służy do odzyskania dostępu.' : undefined}
+          >
+            <Switch disabled={editing?.isProtected} />
           </Form.Item>
         </Form>
       </Modal>

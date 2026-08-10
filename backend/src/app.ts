@@ -253,6 +253,59 @@ async function ensureBootstrapAdmin() {
   logger.info(`Utworzono konto administratora (ADMIN_EMAIL): ${email}`);
 }
 
+/**
+ * Zakłada i pilnuje konta technicznego (break-glass) z TECHNICAL_EMAIL/TECHNICAL_PASSWORD.
+ *
+ * Źródłem prawdy jest konfiguracja serwera, nie baza: przy każdym starcie konto
+ * wraca do stanu „aktywny ADMIN, chroniony przed usunięciem", a hasło jest
+ * ustawiane na wartość z `.env`. Dzięki temu odzyskanie dostępu do portalu, gdy
+ * pozostałe konta administratorów zostaną skasowane albo hasła się pogubią,
+ * sprowadza się do wpisania hasła w `.env` i restartu backendu.
+ *
+ * Bez obu zmiennych funkcja nic nie robi — konto techniczne jest opcjonalne.
+ */
+async function ensureTechnicalAccount() {
+  const email = process.env.TECHNICAL_EMAIL?.trim().toLowerCase();
+  const password = process.env.TECHNICAL_PASSWORD;
+  if (!email || !password) return;
+  if (password.length < 10) {
+    logger.error('TECHNICAL_PASSWORD ma mniej niż 10 znaków — konto techniczne NIE zostało założone.');
+    return;
+  }
+
+  const existing = await prisma.user.findUnique({ where: { email } });
+  if (!existing) {
+    await prisma.user.create({
+      data: {
+        email,
+        password: await hashPassword(password),
+        fullName: 'Konto techniczne',
+        role: 'ADMIN',
+        isActive: true,
+        isProtected: true,
+      },
+    });
+    logger.warn(`Założono konto techniczne (TECHNICAL_EMAIL): ${email}`);
+    return;
+  }
+
+  // Hasło ustawiamy przy każdym starcie, więc zmiana zrobiona w panelu zostanie
+  // nadpisana. To celowe: konto ma być zawsze osiągalne hasłem z `.env`.
+  await prisma.user.update({
+    where: { id: existing.id },
+    data: {
+      password: await hashPassword(password),
+      role: 'ADMIN',
+      isActive: true,
+      isProtected: true,
+      // Nadpisanie hasła musi unieważnić stare sesje — inaczej ktoś, kto zdążył
+      // się zalogować poprzednim, zostaje w środku mimo rotacji.
+      sessionEpoch: { increment: 1 },
+    },
+  });
+  logger.info(`Konto techniczne gotowe: ${email} (hasło zsynchronizowane z TECHNICAL_PASSWORD)`);
+}
+
 export { app };
 
 const start = async () => {
@@ -262,6 +315,7 @@ const start = async () => {
       logger.warn('SESSION_TTL ma nieobsługiwany format (oczekiwane np. 30m / 12h / 7d) — użyto domyślnych 24h.');
     }
     await ensureBootstrapAdmin();
+    await ensureTechnicalAccount();
     await VehiclesService.ensureSeed();
     await DictionariesService.ensureSeed();
     await EquipmentService.ensureSeed();

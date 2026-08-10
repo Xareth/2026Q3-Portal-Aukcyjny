@@ -53,6 +53,9 @@ services:
       UPLOADS_REQUIRE_AUTH: ${UPLOADS_REQUIRE_AUTH:-true}
       ADMIN_EMAIL: ${ADMIN_EMAIL}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+      # Konto techniczne (break-glass) — nieusuwalne, hasło synchronizowane przy każdym starcie.
+      TECHNICAL_EMAIL: ${TECHNICAL_EMAIL}
+      TECHNICAL_PASSWORD: ${TECHNICAL_PASSWORD}
       # SMTP opcjonalny (można też ustawić później w panelu admina)
       SMTP_HOST: ${SMTP_HOST}
       SMTP_PORT: ${SMTP_PORT}
