@@ -3,13 +3,18 @@
  */
 import type { FastifyInstance, FastifyPluginAsync } from 'fastify';
 import { AuctionsService } from './auctions.service.js';
-import { createAuctionSchema, updateAuctionSchema, awardSchema } from './auctions.schemas.js';
+import { createAuctionSchema, updateAuctionSchema, awardSchema, sendReportSchema } from './auctions.schemas.js';
 import { verifyAuth, requireImporter, requireDealer } from '../../core/middlewares/auth.js';
 
 export const auctionsRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
   // ── Dealer: aktywne aukcje (musi być przed :id, ale ścieżki są rozłączne)
   app.get('/api/auctions/live', { preHandler: [verifyAuth, requireDealer] }, async (request) => {
     return AuctionsService.liveForDealer(request.authUser!.id);
+  });
+
+  // ── Dealer: zapowiedzi (przedaukcje) z jego grup mailingowych
+  app.get('/api/auctions/announcements', { preHandler: [verifyAuth, requireDealer] }, async (request) => {
+    return AuctionsService.announcementsForDealer(request.authUser!.id);
   });
 
   app.get('/api/auctions/:id/view', { preHandler: [verifyAuth, requireDealer] }, async (request) => {
@@ -21,6 +26,17 @@ export const auctionsRoutes: FastifyPluginAsync = async (app: FastifyInstance) =
   app.get('/api/auctions', { preHandler: [verifyAuth, requireImporter] }, async (request) => {
     const { status } = request.query as { status?: string };
     return AuctionsService.listForImporter(status);
+  });
+
+  // ── Importer: przedaukcje (zapowiedzi) — musi być przed :id
+  app.get('/api/auctions/preauctions', { preHandler: [verifyAuth, requireImporter] }, async () => {
+    return AuctionsService.preAuctionsForImporter();
+  });
+
+  // ── Importer: ręczna wysyłka zapowiedzi („wyślij raport teraz")
+  app.post('/api/auctions/send-report', { preHandler: [verifyAuth, requireImporter] }, async (request) => {
+    const { auctionIds } = sendReportSchema.parse(request.body);
+    return AuctionsService.sendPreAuctionReport(auctionIds, request.authUser!.id);
   });
 
   app.get('/api/auctions/:id', { preHandler: [verifyAuth, requireImporter] }, async (request) => {

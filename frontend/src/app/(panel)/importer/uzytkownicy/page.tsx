@@ -15,6 +15,8 @@ import { fetcher } from '@/lib/swr';
 import api, { apiError } from '@/lib/api';
 import { useAuthStore } from '@/stores/authStore';
 import { formatDate, formatDateTime } from '@/lib/format';
+import MailingGroupsField from '@/components/MailingGroupsField';
+import type { MailingMake } from '@/types';
 
 const { Title, Text, Paragraph } = Typography;
 
@@ -32,6 +34,8 @@ interface User {
   nip: string;
   phone: string;
   createdAt: string;
+  /** Marki dealera = jego grupy mailingowe (co widzi i o czym dostaje maile). */
+  makes?: MailingMake[];
 }
 
 interface RegRequest {
@@ -56,6 +60,7 @@ interface UserForm {
   phone?: string;
   isActive: boolean;
   sendInvite: boolean;
+  makeIds?: string[];
 }
 
 interface InviteResult {
@@ -106,6 +111,9 @@ export default function UsersPage() {
 
   const [inviteLink, setInviteLink] = useState<string | null>(null);
   const [sendInvite, setSendInvite] = useState(true);
+  // Rola wybrana w otwartym formularzu — grupy mailingowe dotyczą tylko dealerów,
+  // więc pole pojawia się i znika razem ze zmianą roli, bez zamykania okna.
+  const [formRole, setFormRole] = useState<Role>('DEALER');
 
   const [importing, setImporting] = useState(false);
   const [importResult, setImportResult] = useState<any | null>(null);
@@ -128,8 +136,9 @@ export default function UsersPage() {
   const openCreate = () => {
     setEditing(null);
     userForm.resetFields();
-    userForm.setFieldsValue({ role: 'DEALER', isActive: true, sendInvite: true });
+    userForm.setFieldsValue({ role: 'DEALER', isActive: true, sendInvite: true, makeIds: [] });
     setSendInvite(true);
+    setFormRole('DEALER');
     setUserOpen(true);
   };
 
@@ -144,7 +153,9 @@ export default function UsersPage() {
       nip: u.nip,
       phone: u.phone,
       isActive: u.isActive,
+      makeIds: (u.makes || []).map((m) => m.id),
     });
+    setFormRole(u.role);
     setUserOpen(true);
   };
 
@@ -152,6 +163,10 @@ export default function UsersPage() {
     const values = await userForm.validateFields();
     setSavingUser(true);
     try {
+      // Grupy wysyłamy tylko dla dealerów. Dla pozostałych ról pole nie jest
+      // widoczne, więc przesłanie jego wartości oznaczałoby zapisanie tego, co
+      // przypadkiem zostało w formularzu po zmianie roli.
+      const makeIds = values.role === 'DEALER' ? (values.makeIds ?? []) : [];
       if (editing) {
         await api.patch(`/users/${editing.id}`, {
           fullName: values.fullName,
@@ -160,6 +175,7 @@ export default function UsersPage() {
           nip: values.nip,
           phone: values.phone,
           isActive: values.isActive,
+          makeIds,
         });
         message.success('Zapisano zmiany');
       } else {
@@ -171,6 +187,7 @@ export default function UsersPage() {
           nip: values.nip,
           phone: values.phone,
           isActive: values.isActive,
+          makeIds,
         };
         if (values.sendInvite) {
           payload.sendInvite = true;
@@ -321,6 +338,29 @@ export default function UsersPage() {
       dataIndex: 'phone',
       key: 'phone',
       render: (v: string) => v || '—',
+    },
+    {
+      title: 'Marki (grupy mailingowe)',
+      key: 'makes',
+      width: 240,
+      render: (_, u) => {
+        if (u.role !== 'DEALER') return <Text type="secondary">—</Text>;
+        const makes = u.makes || [];
+        if (!makes.length) {
+          return (
+            <Tooltip title="Dealer bez marek widzi tylko aukcje udostępnione wszystkim i nie dostaje maili o aukcjach kierowanych do grup.">
+              <Tag color="orange">Brak marek</Tag>
+            </Tooltip>
+          );
+        }
+        return (
+          <Space size={[4, 4]} wrap>
+            {makes.map((m) => (
+              <Tag key={m.id} color="geekblue" style={{ marginInlineEnd: 0 }}>{m.name}</Tag>
+            ))}
+          </Space>
+        );
+      },
     },
     {
       title: 'Status',
@@ -583,8 +623,22 @@ export default function UsersPage() {
             rules={[{ required: true, message: 'Wybierz rolę' }]}
             extra={editing?.isProtected ? 'Konto techniczne zawsze pozostaje administratorem.' : undefined}
           >
-            <Select options={ROLE_OPTIONS} disabled={editing?.isProtected} />
+            <Select
+              options={ROLE_OPTIONS}
+              disabled={editing?.isProtected}
+              onChange={(v: Role) => setFormRole(v)}
+            />
           </Form.Item>
+          {formRole === 'DEALER' && (
+            <Form.Item
+              name="makeIds"
+              label="Marki (grupy mailingowe)"
+              tooltip="Dealer widzi aukcje kierowane do tych marek i dostaje o nich e-maile. Aukcje udostępnione wszystkim widzi niezależnie od tej listy."
+              extra="Puste = tylko aukcje udostępnione wszystkim dealerom."
+            >
+              <MailingGroupsField placeholder="np. Toyota, KGM…" />
+            </Form.Item>
+          )}
           <Form.Item name="companyName" label="Firma">
             <Input />
           </Form.Item>

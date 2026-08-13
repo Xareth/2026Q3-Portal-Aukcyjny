@@ -6,10 +6,12 @@ import { useRouter } from 'next/navigation';
 import dayjs from 'dayjs';
 import {
   Row, Col, Card, Tag, Typography, Button, Spin, Alert, App, Tabs, Table, Empty,
-  Popconfirm, Modal, Form, DatePicker, InputNumber, Descriptions, Space, Timeline,
+  Popconfirm, Modal, Form, DatePicker, InputNumber, Descriptions, Space, Timeline, Switch,
 } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
-import { ArrowLeftOutlined, EditOutlined, PlayCircleOutlined, StopOutlined, RedoOutlined } from '@ant-design/icons';
+import {
+  ArrowLeftOutlined, EditOutlined, PlayCircleOutlined, StopOutlined, RedoOutlined, SendOutlined,
+} from '@ant-design/icons';
 import Countdown from '@/components/Countdown';
 import { fetcher } from '@/lib/swr';
 import api, { apiError } from '@/lib/api';
@@ -20,6 +22,7 @@ import VehicleSpecs from '@/components/VehicleSpecs';
 import EquipmentView from '@/components/EquipmentView';
 import DamagesView from '@/components/DamagesView';
 import AttachmentsView from '@/components/AttachmentsView';
+import MailingGroupsField from '@/components/MailingGroupsField';
 
 const { Title, Text } = Typography;
 
@@ -65,6 +68,31 @@ function HistoryTimeline({ events }: { events: AuctionEvent[] }) {
   );
 }
 
+/** Dziennik wysyłek — co i kiedy poszło do dealerów, i do ilu. */
+function MailingsList({ mailings }: { mailings: Mailing[] }) {
+  if (!mailings.length) {
+    return <Empty description="Nie wysłano jeszcze żadnego powiadomienia o tej aukcji" />;
+  }
+  return (
+    <Timeline
+      items={mailings.map((m) => ({
+        color: m.kind === 'START' ? 'green' : 'blue',
+        children: (
+          <div>
+            <Text>{MAILING_LABEL[m.kind] ?? 'Wysyłka'}</Text>
+            {m.kind === 'PREAUCTION' && m.threshold > 0 && (
+              <Text type="secondary"> · próg {m.threshold} dni przed terminem</Text>
+            )}
+            <div style={{ fontSize: 12, color: '#98989d' }}>
+              {formatDateTime(m.sentAt)} · odbiorców: {m.recipients}
+            </div>
+          </div>
+        ),
+      }))}
+    />
+  );
+}
+
 interface Bid {
   id: string;
   amount: number;
@@ -73,17 +101,37 @@ interface Bid {
   dealer: { id: string; fullName: string; companyName: string; email: string; phone: string };
 }
 
+/** Wpis dziennika wysyłek e-mail o aukcji. */
+interface Mailing {
+  id: string;
+  kind: 'START' | 'PREAUCTION' | 'MANUAL';
+  threshold: number;
+  recipients: number;
+  sentAt: string;
+}
+
+const MAILING_LABEL: Record<Mailing['kind'], string> = {
+  START: 'Powiadomienie o starcie aukcji',
+  PREAUCTION: 'Zapowiedź automatyczna',
+  MANUAL: 'Zapowiedź wysłana ręcznie',
+};
+
 interface AuctionDetail {
   id: string;
   status: AuctionStatus;
   storedStatus: AuctionStatus;
   startAt: string;
   endAt: string;
+  plannedAt: string | null;
   cenaWywolawcza: number | null;
   minPostapienie: number;
   antiSnipingMinutes: number;
   awardedBidId: string | null;
   awardedAt: string | null;
+  targetAll: boolean;
+  targetMakes: { id: string; name: string }[];
+  targetDealersCount: number;
+  mailings: Mailing[];
   listing: any;
   bids: Bid[];
 }
@@ -91,9 +139,12 @@ interface AuctionDetail {
 interface ScheduleForm {
   startAt: dayjs.Dayjs;
   endAt: dayjs.Dayjs;
+  plannedAt: dayjs.Dayjs | null;
   cenaWywolawcza: number | null;
   minPostapienie: number;
   antiSnipingMinutes: number;
+  targetAll: boolean;
+  targetMakeIds: string[];
 }
 
 export default function ImporterAuctionDetail({ params }: { params: Promise<{ id: string }> }) {
@@ -105,6 +156,7 @@ export default function ImporterAuctionDetail({ params }: { params: Promise<{ id
   const [editOpen, setEditOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [targetAll, setTargetAll] = useState(true);
   const [form] = Form.useForm<ScheduleForm>();
 
   // Flash najnowszego wiersza oferty, gdy pojawi się nowa oferta
@@ -127,7 +179,9 @@ export default function ImporterAuctionDetail({ params }: { params: Promise<{ id
   const a = data as AuctionDetail;
   const statusMeta = AUCTION_STATUS[a.status];
   const isFinal = a.status === 'AWARDED' || a.status === 'CANCELLED';
-  const canStart = a.storedStatus === 'DRAFT' || a.storedStatus === 'SCHEDULED';
+  // Zapowiedź też da się uruchomić — wystarczy, że ma już harmonogram licytacji.
+  const canStart = a.storedStatus === 'DRAFT' || a.storedStatus === 'SCHEDULED' || a.storedStatus === 'PREAUCTION';
+  const isPreAuction = a.status === 'PREAUCTION';
   const winningBid = a.bids.find((b) => b.isAwarded);
 
   const runAction = async (fn: () => Promise<void>) => {
@@ -168,14 +222,28 @@ export default function ImporterAuctionDetail({ params }: { params: Promise<{ id
 
   const canRelist = a.status === 'ENDED' || a.status === 'CANCELLED';
 
+  const sendReport = () =>
+    runAction(async () => {
+      const { data: wynik } = await api.post('/auctions/send-report', { auctionIds: [id] });
+      message.success(
+        wynik?.dealers
+          ? `Zapowiedź wysłana do ${wynik.dealers} dealer(ów)`
+          : 'Nikt nie jest zapisany na wybrane marki — zapowiedź nie miała odbiorców',
+      );
+    });
+
   const openEdit = () => {
     form.setFieldsValue({
-      startAt: dayjs(a.startAt),
-      endAt: dayjs(a.endAt),
+      startAt: a.startAt ? dayjs(a.startAt) : undefined,
+      endAt: a.endAt ? dayjs(a.endAt) : undefined,
+      plannedAt: a.plannedAt ? dayjs(a.plannedAt) : null,
       cenaWywolawcza: a.cenaWywolawcza,
       minPostapienie: a.minPostapienie,
       antiSnipingMinutes: a.antiSnipingMinutes,
+      targetAll: a.targetAll,
+      targetMakeIds: a.targetMakes.map((m) => m.id),
     });
+    setTargetAll(a.targetAll);
     setEditOpen(true);
   };
 
@@ -184,13 +252,18 @@ export default function ImporterAuctionDetail({ params }: { params: Promise<{ id
     setSaving(true);
     try {
       await api.patch(`/auctions/${id}`, {
-        startAt: values.startAt.toISOString(),
-        endAt: values.endAt.toISOString(),
+        // Zapowiedź bez harmonogramu zostaje bez harmonogramu — wysłanie tu pustych
+        // dat kasowałoby je po stronie serwera.
+        startAt: values.startAt ? values.startAt.toISOString() : undefined,
+        endAt: values.endAt ? values.endAt.toISOString() : undefined,
+        plannedAt: values.plannedAt ? values.plannedAt.toISOString() : undefined,
         cenaWywolawcza: values.cenaWywolawcza,
         minPostapienie: values.minPostapienie,
         antiSnipingMinutes: values.antiSnipingMinutes,
+        targetAll,
+        targetMakeIds: targetAll ? undefined : (values.targetMakeIds ?? []),
       });
-      message.success('Harmonogram zaktualizowany');
+      message.success('Zapisano zmiany');
       setEditOpen(false);
       await mutate();
     } catch (e) {
@@ -305,10 +378,13 @@ export default function ImporterAuctionDetail({ params }: { params: Promise<{ id
         </Col>
 
         <Col xs={24} lg={9}>
-          <Card title="Zarządzanie aukcją" className="apple-card">
+          <Card title={isPreAuction ? 'Zarządzanie zapowiedzią' : 'Zarządzanie aukcją'} className="apple-card">
             <Descriptions column={1} size="small">
-              <Descriptions.Item label="Start">{formatDateTime(a.startAt)}</Descriptions.Item>
-              <Descriptions.Item label="Koniec">{formatDateTime(a.endAt)}</Descriptions.Item>
+              {a.plannedAt && (
+                <Descriptions.Item label="Planowany termin">{formatDateTime(a.plannedAt)}</Descriptions.Item>
+              )}
+              {a.startAt && <Descriptions.Item label="Start">{formatDateTime(a.startAt)}</Descriptions.Item>}
+              {a.endAt && <Descriptions.Item label="Koniec">{formatDateTime(a.endAt)}</Descriptions.Item>}
               {a.status === 'ACTIVE' && (
                 <Descriptions.Item label="Pozostało">
                   <Countdown endAt={a.endAt} onExpire={() => mutate()} />
@@ -316,16 +392,58 @@ export default function ImporterAuctionDetail({ params }: { params: Promise<{ id
               )}
               <Descriptions.Item label="Cena wywoławcza">{formatPLN(a.cenaWywolawcza)}</Descriptions.Item>
               <Descriptions.Item label="Min. postąpienie">{formatPLN(a.minPostapienie)}</Descriptions.Item>
-              <Descriptions.Item label="Przedłużanie (anti-sniping)">
-                {a.antiSnipingMinutes > 0 ? `${a.antiSnipingMinutes} min` : 'wyłączone'}
+              {!isPreAuction && (
+                <Descriptions.Item label="Przedłużanie (anti-sniping)">
+                  {a.antiSnipingMinutes > 0 ? `${a.antiSnipingMinutes} min` : 'wyłączone'}
+                </Descriptions.Item>
+              )}
+              <Descriptions.Item label="Widoczna dla">
+                {a.targetAll ? (
+                  <Tag>wszystkich dealerów</Tag>
+                ) : a.targetMakes.length ? (
+                  <Space size={[4, 4]} wrap>
+                    {a.targetMakes.map((m) => (
+                      <Tag key={m.id} color="geekblue" style={{ marginInlineEnd: 0 }}>{m.name}</Tag>
+                    ))}
+                  </Space>
+                ) : (
+                  <Tag color="red">brak grup — nikt jej nie widzi</Tag>
+                )}
               </Descriptions.Item>
-              <Descriptions.Item label="Liczba ofert">{a.bids.length}</Descriptions.Item>
+              <Descriptions.Item label="Zasięg">
+                {a.targetDealersCount} {a.targetDealersCount === 1 ? 'dealer' : 'dealerów'}
+              </Descriptions.Item>
+              {!isPreAuction && <Descriptions.Item label="Liczba ofert">{a.bids.length}</Descriptions.Item>}
             </Descriptions>
 
+            {isPreAuction && (
+              <Alert
+                type="info"
+                showIcon
+                style={{ marginTop: 8 }}
+                message="To zapowiedź, nie aukcja"
+                description={'Dealerzy widzą ją na liście planowanych aukcji, ale nie mogą licytować. Ustaw datę startu i zakończenia (Edytuj), a potem użyj „Uruchom", aby zamienić ją w aukcję.'}
+              />
+            )}
+
             <Space direction="vertical" style={{ width: '100%', marginTop: 8 }}>
+              {isPreAuction && (
+                <Popconfirm
+                  title="Wysłać zapowiedź teraz?"
+                  description={`E-mail trafi do ${a.targetDealersCount} dealer(ów) z grup docelowych, niezależnie od progów automatycznych.`}
+                  okText="Wyślij"
+                  cancelText="Anuluj"
+                  onConfirm={sendReport}
+                >
+                  <Button type="primary" block icon={<SendOutlined />} loading={busy}>
+                    Wyślij zapowiedź teraz
+                  </Button>
+                </Popconfirm>
+              )}
+
               {canStart && (
                 <Button type="primary" block icon={<PlayCircleOutlined />} loading={busy} onClick={start}>
-                  Uruchom/Zaplanuj
+                  {isPreAuction ? 'Uruchom aukcję' : 'Uruchom/Zaplanuj'}
                 </Button>
               )}
 
@@ -366,19 +484,22 @@ export default function ImporterAuctionDetail({ params }: { params: Promise<{ id
         </Col>
       </Row>
 
-      <Card title="Oferty" className="apple-card" style={{ marginTop: 20 }}>
-        {a.bids.length === 0 ? (
-          <Empty description="Brak ofert" />
-        ) : (
-          <Table<Bid>
-            rowKey="id"
-            columns={bidColumns}
-            dataSource={a.bids}
-            pagination={false}
-            rowClassName={(b) => (b.id === flashBidId ? 'row-flash' : '')}
-          />
-        )}
-      </Card>
+      {/* Zapowiedź nie przyjmuje ofert — pusta tabela sugerowałaby, że coś nie działa */}
+      {!isPreAuction && (
+        <Card title="Oferty" className="apple-card" style={{ marginTop: 20 }}>
+          {a.bids.length === 0 ? (
+            <Empty description="Brak ofert" />
+          ) : (
+            <Table<Bid>
+              rowKey="id"
+              columns={bidColumns}
+              dataSource={a.bids}
+              pagination={false}
+              rowClassName={(b) => (b.id === flashBidId ? 'row-flash' : '')}
+            />
+          )}
+        </Card>
+      )}
 
       <Card className="apple-card" style={{ marginTop: 20 }}>
         <Tabs
@@ -400,6 +521,11 @@ export default function ImporterAuctionDetail({ params }: { params: Promise<{ id
               ? [{ key: 'attachments', label: `Załączniki (${a.listing.attachments.length})`, children: <AttachmentsView attachments={a.listing.attachments} /> }]
               : []),
             {
+              key: 'mailings',
+              label: `Wysyłki${a.mailings?.length ? ` (${a.mailings.length})` : ''}`,
+              children: <MailingsList mailings={a.mailings || []} />,
+            },
+            {
               key: 'history',
               label: `Historia${history?.length ? ` (${history.length})` : ''}`,
               children: <HistoryTimeline events={history || []} />,
@@ -409,7 +535,7 @@ export default function ImporterAuctionDetail({ params }: { params: Promise<{ id
       </Card>
 
       <Modal
-        title="Edytuj harmonogram"
+        title={isPreAuction ? 'Edytuj zapowiedź' : 'Edytuj harmonogram'}
         open={editOpen}
         onCancel={() => setEditOpen(false)}
         onOk={saveSchedule}
@@ -419,17 +545,28 @@ export default function ImporterAuctionDetail({ params }: { params: Promise<{ id
         destroyOnClose
       >
         <Form form={form} layout="vertical">
+          {isPreAuction && (
+            <Form.Item
+              name="plannedAt"
+              label="Planowany termin aukcji"
+              tooltip="Data zapowiedzi — od niej liczone są progi automatycznej wysyłki raportów."
+            >
+              <DatePicker style={{ width: '100%' }} format="YYYY-MM-DD" />
+            </Form.Item>
+          )}
           <Form.Item
             name="startAt"
             label="Start aukcji"
-            rules={[{ required: true, message: 'Podaj datę rozpoczęcia' }]}
+            // Zapowiedź może jeszcze nie mieć harmonogramu — wymuszanie dat blokowałoby
+            // zapis samej zmiany grup albo planowanego terminu.
+            rules={isPreAuction ? [] : [{ required: true, message: 'Podaj datę rozpoczęcia' }]}
           >
             <DatePicker showTime style={{ width: '100%' }} format="YYYY-MM-DD HH:mm" />
           </Form.Item>
           <Form.Item
             name="endAt"
             label="Koniec aukcji"
-            rules={[{ required: true, message: 'Podaj datę zakończenia' }]}
+            rules={isPreAuction ? [] : [{ required: true, message: 'Podaj datę zakończenia' }]}
           >
             <DatePicker showTime style={{ width: '100%' }} format="YYYY-MM-DD HH:mm" />
           </Form.Item>
@@ -462,6 +599,22 @@ export default function ImporterAuctionDetail({ params }: { params: Promise<{ id
           >
             <InputNumber<number> style={{ width: '100%' }} min={0} max={120} addonAfter="min" />
           </Form.Item>
+
+          <Form.Item
+            label="Widoczna dla wszystkich dealerów"
+            tooltip="Wyłącz, aby ograniczyć aukcję do dealerów handlujących wybranymi markami."
+          >
+            <Switch checked={targetAll} onChange={setTargetAll} />
+          </Form.Item>
+          {!targetAll && (
+            <Form.Item
+              name="targetMakeIds"
+              label="Grupy mailingowe (marki)"
+              rules={[{ required: true, message: 'Wybierz co najmniej jedną markę' }]}
+            >
+              <MailingGroupsField placeholder="np. Toyota, KGM…" />
+            </Form.Item>
+          )}
         </Form>
       </Modal>
     </div>

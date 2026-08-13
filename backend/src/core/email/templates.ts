@@ -95,6 +95,118 @@ export function wonEmail(fullName: string, vehicle: string, amount: number, auct
   };
 }
 
+/**
+ * Do dealera z grupy docelowej — ruszyła nowa aukcja.
+ *
+ * Wysyłane tylko do dealerów, którzy tę aukcję faktycznie widzą (zob. targeting.ts),
+ * więc link w mailu zawsze prowadzi do czegoś, co adresat może otworzyć.
+ */
+export function nowaAukcjaEmail(
+  fullName: string,
+  vehicle: string,
+  auctionId: string,
+  opts: { cenaWywolawcza: number | null; endAt: Date | null },
+) {
+  const link = `${frontendUrl()}/dealer/aukcje/${auctionId}`;
+  const cena = opts.cenaWywolawcza != null
+    ? `<p>Cena wywoławcza: <b>${opts.cenaWywolawcza.toLocaleString('pl-PL')} zł brutto</b>.</p>`
+    : '';
+  const koniec = opts.endAt
+    ? `<p>Licytacja trwa do <b>${opts.endAt.toLocaleString('pl-PL')}</b>.</p>`
+    : '';
+  return {
+    subject: `Nowa aukcja — ${vehicle}`,
+    html: layout(
+      'Nowa aukcja w Twoich markach',
+      `<p>Cześć ${fullName}, wystawiliśmy pojazd <b>${vehicle}</b>.</p>
+       ${cena}${koniec}
+       ${button(link, 'Zobacz aukcję i licytuj')}`,
+    ),
+    text: `Nowa aukcja: ${vehicle}.${
+      opts.cenaWywolawcza != null ? ` Cena wywoławcza: ${opts.cenaWywolawcza.toLocaleString('pl-PL')} zł.` : ''
+    }${opts.endAt ? ` Do ${opts.endAt.toLocaleString('pl-PL')}.` : ''} ${link}`,
+  };
+}
+
+/** Pozycja raportu o planowanych aukcjach. */
+export interface PozycjaZapowiedzi {
+  vehicle: string;
+  rokProdukcji: number | null;
+  przebieg: number | null;
+  plannedAt: Date | null;
+  cenaWywolawcza: number | null;
+}
+
+/** Odstęp do planowanej daty słowami — „za 2 miesiące", „za 3 tygodnie". */
+function zaIle(plannedAt: Date | null, now: Date): string {
+  if (!plannedAt) return 'termin do potwierdzenia';
+  const dni = Math.round((plannedAt.getTime() - now.getTime()) / 86_400_000);
+  if (dni <= 0) return 'lada dzień';
+  if (dni === 1) return 'jutro';
+  if (dni < 14) return `za ${dni} dni`;
+  if (dni < 60) {
+    const tygodnie = Math.round(dni / 7);
+    return `za ${tygodnie} ${tygodnie === 1 ? 'tydzień' : 'tygodnie'}`;
+  }
+  const miesiace = Math.round(dni / 30);
+  return `za ${miesiace} ${miesiace === 1 ? 'miesiąc' : miesiace < 5 ? 'miesiące' : 'miesięcy'}`;
+}
+
+/**
+ * Do dealera — zapowiedź planowanych aukcji („planowana aukcja za 2 miesiące").
+ *
+ * Jeden e-mail obejmuje wszystkie pozycje z danej wysyłki, żeby dealer dostał
+ * jedną wiadomość zamiast osobnej na każdy pojazd.
+ */
+export function zapowiedzAukcjiEmail(fullName: string, pozycje: PozycjaZapowiedzi[], now = new Date()) {
+  const link = `${frontendUrl()}/dealer/zapowiedzi`;
+  const wiersze = pozycje
+    .map((p) => {
+      const szczegoly = [
+        p.rokProdukcji ? `rocznik ${p.rokProdukcji}` : null,
+        p.przebieg != null ? `${p.przebieg.toLocaleString('pl-PL')} km` : null,
+        p.cenaWywolawcza != null ? `cena wywoławcza ok. ${p.cenaWywolawcza.toLocaleString('pl-PL')} zł` : null,
+      ]
+        .filter(Boolean)
+        .join(' · ');
+      const termin = p.plannedAt
+        ? `${p.plannedAt.toLocaleDateString('pl-PL')} (${zaIle(p.plannedAt, now)})`
+        : 'termin do potwierdzenia';
+      return `<tr>
+        <td style="padding:8px 10px;border-bottom:1px solid #e5e5e7">
+          <b>${p.vehicle}</b>
+          ${szczegoly ? `<div style="color:#8e8e93;font-size:13px">${szczegoly}</div>` : ''}
+        </td>
+        <td style="padding:8px 10px;border-bottom:1px solid #e5e5e7;white-space:nowrap">${termin}</td>
+      </tr>`;
+    })
+    .join('');
+
+  const liczba = pozycje.length;
+  const naglowek = liczba === 1 ? 'Planowana aukcja' : `Planowane aukcje (${liczba})`;
+
+  return {
+    subject: liczba === 1
+      ? `Zapowiedź aukcji — ${pozycje[0].vehicle}`
+      : `Zapowiedź aukcji — ${liczba} pojazdów`,
+    html: layout(
+      naglowek,
+      `<p>Cześć ${fullName}, poniżej pojazdy, które planujemy wystawić na aukcję.
+       To zapowiedź — licytacja jeszcze się nie zaczęła.</p>
+       <table style="border-collapse:collapse;width:100%;margin:8px 0">${wiersze}</table>
+       ${button(link, 'Zobacz zapowiedzi')}
+       <p style="color:#8e8e93;font-size:13px">Terminy są orientacyjne i mogą się zmienić.
+       O starcie licytacji powiadomimy osobno.</p>`,
+    ),
+    text:
+      `Planowane aukcje:\n` +
+      pozycje
+        .map((p) => `- ${p.vehicle} — ${p.plannedAt ? `${p.plannedAt.toLocaleDateString('pl-PL')} (${zaIle(p.plannedAt, now)})` : 'termin do potwierdzenia'}`)
+        .join('\n') +
+      `\n\n${link}`,
+  };
+}
+
 /** Do administratora — nowy wniosek o rejestrację dealera. */
 export function registrationRequestAdminEmail(req: {
   fullName: string; email: string; companyName?: string | null; nip?: string | null; phone?: string | null; message?: string | null;

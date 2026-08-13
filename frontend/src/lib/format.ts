@@ -102,6 +102,7 @@ export function label(map: Record<string, string>, key: string | null | undefine
 // ── Statusy aukcji
 export const AUCTION_STATUS: Record<AuctionStatus, { label: string; color: string }> = {
   DRAFT: { label: 'Szkic', color: 'default' },
+  PREAUCTION: { label: 'Zapowiedź', color: 'purple' },
   SCHEDULED: { label: 'Zaplanowana', color: 'blue' },
   ACTIVE: { label: 'Trwa', color: 'green' },
   ENDED: { label: 'Zakończona (do decyzji)', color: 'orange' },

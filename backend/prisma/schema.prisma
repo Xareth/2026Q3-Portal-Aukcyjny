@@ -70,8 +70,32 @@ model User {
   passwordTokens  PasswordToken[]
   apiKeys         ApiKey[]
   notifications   Notification[]
+  // Marki, którymi handluje dealer — pełnią rolę „grup mailingowych" (zob. DealerMake)
+  makes           DealerMake[]
 
   @@index([role])
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// GRUPY MAILINGOWE DEALERA (marki, którymi handluje)
+// ─────────────────────────────────────────────────────────────────────────────
+
+// Przypisanie marki do dealera. Marki ze słownika (CarMake) są jednocześnie
+// grupami mailingowymi: importer kieruje aukcję do wybranych marek, a widzą ją
+// i dostają o niej e-mail wyłącznie dealerzy, którzy mają którąś z nich.
+// Aukcja „dla wszystkich" (Auction.targetAll) omija ten mechanizm.
+//
+// Przypisania nadaje administrator w karcie użytkownika — dealer nie zmienia ich
+// sam, bo grupy sterują widocznością, a nie tylko subskrypcją poczty.
+model DealerMake {
+  dealerId  String
+  dealer    User     @relation(fields: [dealerId], references: [id], onDelete: Cascade)
+  makeId    String
+  make      CarMake  @relation(fields: [makeId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@id([dealerId, makeId])
+  @@index([makeId])
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -199,6 +223,10 @@ model CarMake {
   order     Int        @default(0)
   models    CarModel[]
   createdAt DateTime   @default(now())
+
+  // Marka pełni też rolę grupy mailingowej — stąd dwie relacje poniżej
+  dealers        DealerMake[]
+  auctionTargets AuctionTargetMake[]
 
   @@index([order])
 }
@@ -467,14 +495,17 @@ model ListingEquipment {
 // ─────────────────────────────────────────────────────────────────────────────
 
 // Status aukcji:
-//  - DRAFT     — szkic, nie rozpoczęta
-//  - SCHEDULED — zaplanowana (ustawione startAt/endAt, jeszcze nie wystartowała)
-//  - ACTIVE    — trwa (przyjmuje oferty)
-//  - ENDED     — zakończona czasowo, czeka na decyzję importera
-//  - AWARDED   — rozstrzygnięta (importer wskazał zwycięzcę)
-//  - CANCELLED — anulowana
+//  - DRAFT      — szkic, nie rozpoczęta
+//  - PREAUCTION — przedaukcja (zapowiedź): znana orientacyjna data (plannedAt),
+//                 pojazd widoczny dla dealerów z grup docelowych, ale bez licytacji
+//  - SCHEDULED  — zaplanowana (ustawione startAt/endAt, jeszcze nie wystartowała)
+//  - ACTIVE     — trwa (przyjmuje oferty)
+//  - ENDED      — zakończona czasowo, czeka na decyzję importera
+//  - AWARDED    — rozstrzygnięta (importer wskazał zwycięzcę)
+//  - CANCELLED  — anulowana
 enum AuctionStatus {
   DRAFT
+  PREAUCTION
   SCHEDULED
   ACTIVE
   ENDED
@@ -492,6 +523,24 @@ model Auction {
   // Harmonogram
   startAt   DateTime?
   endAt     DateTime?
+
+  // Przedaukcja: orientacyjna data planowanej licytacji. Służy do zapowiedzi
+  // („planowana aukcja za 2 miesiące") — nie uruchamia niczego sama z siebie,
+  // właściwy harmonogram to nadal startAt/endAt.
+  plannedAt DateTime?
+
+  // ── Grupy mailingowe (marki) — kto widzi aukcję i kto dostaje o niej e-mail
+  //
+  // targetAll = true  → aukcja otwarta: widoczna dla każdego dealera (targetMakes ignorowane)
+  // targetAll = false → widoczna tylko dla dealerów mających którąś z targetMakes
+  //
+  // Domyślnie true, żeby aukcje sprzed wprowadzenia grup pozostały widoczne dla wszystkich.
+  targetAll   Boolean            @default(true)
+  targetMakes AuctionTargetMake[]
+
+  // Dziennik wysyłek e-mail (start aukcji, zapowiedzi przedaukcyjne) — chroni
+  // przed wysłaniem tego samego powiadomienia dwa razy.
+  mailings AuctionMailing[]
 
   // Parametry licytacji (kwoty brutto)
   cenaWywolawcza Decimal? @db.Decimal(12, 2) // minimalna pierwsza oferta (brutto)
@@ -517,6 +566,51 @@ model Auction {
 
   @@index([status])
   @@index([endAt])
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// KIEROWANIE AUKCJI DO GRUP MAILINGOWYCH
+// ─────────────────────────────────────────────────────────────────────────────
+
+// Marka (grupa mailingowa), do której skierowana jest aukcja. Ma znaczenie
+// wyłącznie wtedy, gdy Auction.targetAll = false.
+model AuctionTargetMake {
+  auctionId String
+  auction   Auction @relation(fields: [auctionId], references: [id], onDelete: Cascade)
+  makeId    String
+  make      CarMake @relation(fields: [makeId], references: [id], onDelete: Cascade)
+
+  @@id([auctionId, makeId])
+  @@index([makeId])
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// DZIENNIK WYSYŁEK E-MAIL O AUKCJI
+// ─────────────────────────────────────────────────────────────────────────────
+
+// Zapis pojedynczej wysyłki powiadomienia o aukcji. Służy dwóm rzeczom:
+// deduplikacji wysyłek automatycznych (sweeper chodzi co 30 s) i pokazaniu
+// importerowi, co i kiedy poszło do dealerów.
+//
+// kind:
+//   START      — aukcja ruszyła (wysyłka jednorazowa)
+//   PREAUCTION — zapowiedź przedaukcyjna wysłana automatycznie w progu `threshold`
+//   MANUAL     — zapowiedź wysłana ręcznie przyciskiem („wyślij raport teraz")
+//
+// threshold — dla PREAUCTION próg w dniach przed plannedAt (np. 60, 30);
+//             dla START i MANUAL zawsze 0.
+model AuctionMailing {
+  id         String   @id @default(uuid())
+  auctionId  String
+  auction    Auction  @relation(fields: [auctionId], references: [id], onDelete: Cascade)
+  kind       String
+  threshold  Int      @default(0)
+  recipients Int      @default(0) // ilu dealerów objęła wysyłka
+  actorId    String? // kto kliknął (MANUAL); null = automat
+  sentAt     DateTime @default(now())
+
+  @@index([auctionId, sentAt])
+  @@index([kind])
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

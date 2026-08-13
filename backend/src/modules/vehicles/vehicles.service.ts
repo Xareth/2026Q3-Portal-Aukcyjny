@@ -4,6 +4,7 @@
  */
 import { prisma } from '../../core/database/client.js';
 import { logger } from '../../core/logger/pino.js';
+import { BadRequestError, NotFoundError } from '../../core/exceptions/ApiError.js';
 import { MAKES } from '../../core/data/vehicle-dictionary.js';
 
 export const VehiclesService = {
@@ -84,7 +85,31 @@ export const VehiclesService = {
     return { merged: false, model: updated };
   },
 
+  /**
+   * Usuwa markę ze słownika.
+   *
+   * Marka pełni też rolę grupy mailingowej, a klucze obce są kaskadowe — usunięcie
+   * marki używanej przez dealerów albo aukcje po cichu zabrałoby dealerom dostęp
+   * do aukcji (albo, przy ostatniej grupie aukcji, otworzyłoby ją na oślep).
+   * Dlatego zamiast kasować, mówimy wprost, co blokuje.
+   */
   async deleteMake(id: string) {
+    const [marka, dealerzy, aukcje] = await Promise.all([
+      prisma.carMake.findUnique({ where: { id }, select: { name: true } }),
+      prisma.dealerMake.count({ where: { makeId: id } }),
+      prisma.auctionTargetMake.count({ where: { makeId: id } }),
+    ]);
+    if (!marka) throw new NotFoundError('Nie znaleziono marki.');
+    if (dealerzy || aukcje) {
+      const powody = [
+        dealerzy ? `dealerów z tą marką: ${dealerzy}` : null,
+        aukcje ? `aukcji kierowanych do tej grupy: ${aukcje}` : null,
+      ].filter(Boolean).join(', ');
+      throw new BadRequestError(
+        `Nie można usunąć marki „${marka.name}" — jest używana jako grupa mailingowa (${powody}). `
+        + 'Najpierw odepnij ją od dealerów i aukcji.',
+      );
+    }
     await prisma.carMake.delete({ where: { id } });
     return { ok: true };
   },

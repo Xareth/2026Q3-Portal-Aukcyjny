@@ -20,7 +20,12 @@ const WZORAPI_TEXT_KEYS = ['emailProvider', 'wzorApiUrl'];
 // Klucze edytowalne tekstowo w brandingu (logo/favicon przez upload).
 // `regulamin` edytuje admin, ale odczyt idzie osobnym, lekkim endpointem
 // (nie w brandingu, bo treść bywa długa).
-const TEXT_KEYS = ['portalName', 'contactPhone', 'contactEmail', 'contactPersonName', 'helpText', 'regulamin', 'politykaPrywatnosci'];
+const TEXT_KEYS = [
+  'portalName', 'contactPhone', 'contactEmail', 'contactPersonName', 'helpText',
+  'regulamin', 'politykaPrywatnosci', 'preAuctionReportDays',
+];
+// Ustawienia aukcyjne — widoczne dla administratora, ale nie publiczne
+const AUCTION_KEYS = ['preAuctionReportDays'];
 
 const DEFAULTS: Record<string, string> = {
   portalName: 'Portal Aukcyjny',
@@ -28,6 +33,9 @@ const DEFAULTS: Record<string, string> = {
   logoUrl: '', faviconUrl: '', regulamin: '', politykaPrywatnosci: '',
   smtpHost: '', smtpPort: '587', smtpSecure: 'false', smtpUser: '', smtpPass: '', smtpFrom: '',
   emailProvider: 'smtp', wzorApiUrl: '', wzorApiToken: '',
+  // Progi wysyłki zapowiedzi przedaukcyjnych, w dniach przed planowaną datą.
+  // Domyślnie dwa miesiące i miesiąc przed terminem.
+  preAuctionReportDays: '60,30',
 };
 
 
@@ -68,11 +76,18 @@ export const SettingsService = {
     return { politykaPrywatnosci: row?.value ?? '', updatedAt: row?.updatedAt ?? null };
   },
 
+  /** Progi wysyłki zapowiedzi przedaukcyjnych (CSV dni, np. „60,30"). */
+  async getPreAuctionReportDays(): Promise<string> {
+    const row = await prisma.appSetting.findUnique({ where: { key: 'preAuctionReportDays' } });
+    // Pusty wpis to świadome wyłączenie automatu, więc nie podmieniamy go na domyślny.
+    return row ? row.value : DEFAULTS.preAuctionReportDays;
+  },
+
   /** Widok admina — branding + SMTP, ale BEZ hasła (zamiast niego flaga smtpPassSet). */
   async getAdmin() {
     const map = await readAll();
     return {
-      ...pick(map, [...PUBLIC_KEYS, ...SMTP_TEXT_KEYS, ...WZORAPI_TEXT_KEYS]),
+      ...pick(map, [...PUBLIC_KEYS, ...SMTP_TEXT_KEYS, ...WZORAPI_TEXT_KEYS, ...AUCTION_KEYS]),
       smtpPassSet: !!map.smtpPass || !!process.env.SMTP_PASS,
       smtpFromEnv: !map.smtpHost && !!process.env.SMTP_HOST, // czy konfiguracja pochodzi z env
       wzorApiTokenSet: !!map.wzorApiToken,

@@ -106,4 +106,49 @@ frontend/
 - **Wystaw ponownie (relist):** zakończoną bez zwycięzcy (ENDED) lub anulowaną aukcję można wystawić ponownie — restart cyklu z tymi samymi parametrami (cena, postąpienie, anti-sniping, czas trwania), czyszcząc poprzednie oferty. Niedozwolone dla rozstrzygniętych (AWARDED).
 - **Timery:** żywe odliczanie do końca aukcji; w ostatnich 15 min pokazywane są sekundy (MM:SS) i wyróżnienie kolorem, w ostatniej minucie pulsujący czerwony.
 - **Statusy:** DRAFT → SCHEDULED → ACTIVE → ENDED → AWARDED (lub CANCELLED). Sweeper co 30 s aktualizuje statusy wg czasu.
+
+## Grupy mailingowe (marki dealerów)
+
+Marki ze słownika pojazdów pełnią podwójną rolę: opisują pojazd i są **grupami
+mailingowymi**. Administrator przypisuje dealerowi marki w karcie użytkownika
+(*Użytkownicy → Edytuj → Marki*), a importer przy wystawianiu aukcji wybiera,
+do których grup ją kieruje.
+
+- **Aukcja „dla wszystkich"** (domyślnie) — widoczna dla każdego dealera.
+- **Aukcja kierowana do grup** — widoczna **tylko** dla dealerów mających którąś
+  z jej marek. Pozostali nie zobaczą jej na liście, dostaną 404 przy wejściu wprost
+  na adres i nie złożą oferty. Ta sama reguła decyduje o tym, kto dostaje e-mail.
+- Dealer **bez przypisanych marek** widzi wyłącznie aukcje otwarte dla wszystkich.
+- Wyjątek: dealer, który już złożył ofertę, zachowuje dostęp do aukcji, nawet jeśli
+  grupy zostaną potem zawężone — inaczej straciłby wgląd we własne oferty.
+- Marki używanej jako grupa (przez dealera albo aukcję) nie da się usunąć ze słownika
+  — API odmawia z wyjaśnieniem, zamiast po cichu skasować przypisania kaskadą.
+
+E-mail o starcie aukcji idzie **raz**, w momencie przejścia aukcji w ACTIVE
+(ręcznie, autostartem albo przez sweepera). „Wystaw ponownie" ogłasza nowy cykl
+całej grupie docelowej, nie tylko dawnym uczestnikom. Wysyłki są zapisywane
+w dzienniku (zakładka *Wysyłki* na karcie aukcji): co, kiedy i do ilu dealerów.
+
+## Przedaukcje (zapowiedzi) i raporty „planowana aukcja za…"
+
+Pojazd można wystawić jako **przedaukcję** — zapowiedź z orientacyjnym terminem,
+bez licytacji (*Ogłoszenie → zakładka Aukcja → Przedaukcja*). Status `PREAUCTION`.
+
+- Dealerzy z grup docelowych widzą ją w zakładce **Planowane aukcje**
+  (`/dealer/zapowiedzi`) — bez ceny wywoławczej i pełnego VIN-u, bo to jeszcze nie oferta.
+- **Automatyczne raporty:** w progach ustawionych w *Ustawieniach → Zapowiedzi
+  przedaukcyjne* (domyślnie `60,30` — dwa miesiące i miesiąc przed terminem).
+  Każdy próg wysyła się **raz na przedaukcję**; progi działają pasmowo, więc
+  zapowiedź dodana 20 dni przed terminem wyśle tylko raport 30-dniowy, a nie oba
+  naraz. Puste pole progów = automat wyłączony.
+- **Wysyłka ręczna:** przycisk „Wyślij zapowiedź teraz" na karcie przedaukcji —
+  działa niezależnie od progów i można jej użyć wielokrotnie.
+- Jeden e-mail obejmuje wszystkie pozycje danej wysyłki, więc dealer zapisany na
+  trzy marki dostaje jedną wiadomość z trzema pojazdami, a nie trzy osobne.
+- **Zamiana w aukcję:** uzupełnij start i koniec (*Edytuj*), potem „Uruchom" —
+  zapowiedź staje się normalną aukcją i idzie powiadomienie o starcie.
+
+Zadania cykliczne: statusy aukcji co 30 s, zapowiedzi przedaukcyjne co 10 min.
+Oba mają wartownika przed nałożeniem się przebiegów (podwójna wysyłka).
+
 # 2026Q3-Portal-Aukcyjny

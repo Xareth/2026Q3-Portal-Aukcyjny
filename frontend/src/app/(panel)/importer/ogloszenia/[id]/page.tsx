@@ -9,7 +9,7 @@ import useSWR from 'swr';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
   Typography, Tabs, Tag, Button, Dropdown, Popconfirm, Spin, Alert, App, Card,
-  Descriptions, Form, DatePicker, InputNumber, Switch, Space,
+  Descriptions, Form, DatePicker, InputNumber, Switch, Space, Segmented,
 } from 'antd';
 import type { MenuProps } from 'antd';
 import { ArrowLeftOutlined, DeleteOutlined, DownOutlined } from '@ant-design/icons';
@@ -22,6 +22,7 @@ import EquipmentEditor, { equipmentMapToArray } from '@/components/EquipmentEdit
 import GalleryUploader from '@/components/GalleryUploader';
 import DamagesEditor from '@/components/DamagesEditor';
 import AttachmentsEditor from '@/components/AttachmentsEditor';
+import MailingGroupsField from '@/components/MailingGroupsField';
 
 const { Title, Text } = Typography;
 
@@ -38,34 +39,71 @@ const STATUS_MENU: { key: 'DRAFT' | 'PUBLISHED' | 'ARCHIVED'; label: string }[] 
   { key: 'ARCHIVED', label: 'Zarchiwizowane' },
 ];
 
+/**
+ * Formularz wystawienia pojazdu — w dwóch trybach.
+ *
+ * „Aukcja" to klasyczne wystawienie z harmonogramem licytacji. „Przedaukcja" to
+ * sama zapowiedź: pojazd z orientacyjnym terminem, bez licytacji, o którym dealerzy
+ * dostają raport z wyprzedzeniem. Harmonogram można dodać później — wtedy zapowiedź
+ * zamienia się w normalną aukcję.
+ */
 function CreateAuctionForm({ listing, onCreated }: { listing: any; onCreated: () => void }) {
   const { message } = App.useApp();
   const [form] = Form.useForm();
   const [submitting, setSubmitting] = useState(false);
+  const [tryb, setTryb] = useState<'auction' | 'preauction'>('auction');
+  const [dlaWszystkich, setDlaWszystkich] = useState(true);
+
+  const przedaukcja = tryb === 'preauction';
 
   const handleFinish = async (values: any) => {
     setSubmitting(true);
     try {
       await api.post('/auctions', {
         listingId: listing.id,
-        startAt: (values.startAt as dayjs.Dayjs).toISOString(),
-        endAt: (values.endAt as dayjs.Dayjs).toISOString(),
-        cenaWywolawcza: Number(values.cenaWywolawcza),
+        preAuction: przedaukcja,
+        plannedAt: przedaukcja ? (values.plannedAt as dayjs.Dayjs).toISOString() : undefined,
+        startAt: !przedaukcja ? (values.startAt as dayjs.Dayjs).toISOString() : undefined,
+        endAt: !przedaukcja ? (values.endAt as dayjs.Dayjs).toISOString() : undefined,
+        cenaWywolawcza: values.cenaWywolawcza != null ? Number(values.cenaWywolawcza) : undefined,
         minPostapienie: Number(values.minPostapienie),
         antiSnipingMinutes: Number(values.antiSnipingMinutes),
-        autostart: !!values.autostart,
+        autostart: !przedaukcja && !!values.autostart,
+        targetAll: dlaWszystkich,
+        targetMakeIds: dlaWszystkich ? undefined : (values.targetMakeIds ?? []),
       });
-      message.success('Aukcja utworzona');
+      message.success(przedaukcja ? 'Zapowiedź utworzona' : 'Aukcja utworzona');
       onCreated();
     } catch (e) {
-      message.error(apiError(e, 'Nie udało się utworzyć aukcji'));
+      message.error(apiError(e, przedaukcja ? 'Nie udało się utworzyć zapowiedzi' : 'Nie udało się utworzyć aukcji'));
     } finally {
       setSubmitting(false);
     }
   };
 
   return (
-    <Card size="small" title="Utwórz aukcję" style={{ maxWidth: 520 }}>
+    <Card size="small" title="Wystaw pojazd" style={{ maxWidth: 560 }}>
+      <Segmented<'auction' | 'preauction'>
+        block
+        value={tryb}
+        onChange={(v) => setTryb(v)}
+        options={[
+          { label: 'Aukcja', value: 'auction' },
+          { label: 'Przedaukcja (zapowiedź)', value: 'preauction' },
+        ]}
+        style={{ marginBottom: 16 }}
+      />
+
+      {przedaukcja && (
+        <Alert
+          type="info"
+          showIcon
+          style={{ marginBottom: 16 }}
+          message="Zapowiedź bez licytacji"
+          description="Dealerzy z wybranych grup zobaczą pojazd na liście zapowiedzi i dostaną raport w progach ustawionych w konfiguracji portalu (domyślnie 60 i 30 dni przed terminem). Harmonogram licytacji dodasz później."
+        />
+      )}
+
       <Form
         form={form}
         layout="vertical"
@@ -78,18 +116,33 @@ function CreateAuctionForm({ listing, onCreated }: { listing: any; onCreated: ()
           minPostapienie: 500,
           antiSnipingMinutes: 5,
           autostart: false,
+          targetMakeIds: [],
         }}
       >
-        <Form.Item name="startAt" label="Początek" rules={[{ required: true, message: 'Podaj datę początku' }]}>
-          <DatePicker showTime style={{ width: '100%' }} format="YYYY-MM-DD HH:mm" />
-        </Form.Item>
-        <Form.Item name="endAt" label="Koniec" rules={[{ required: true, message: 'Podaj datę końca' }]}>
-          <DatePicker showTime style={{ width: '100%' }} format="YYYY-MM-DD HH:mm" />
-        </Form.Item>
+        {przedaukcja ? (
+          <Form.Item
+            name="plannedAt"
+            label="Planowany termin aukcji"
+            rules={[{ required: true, message: 'Podaj planowany termin' }]}
+            tooltip="Orientacyjna data — służy do zapowiedzi i wyliczenia, kiedy wysłać raport. Nie uruchamia licytacji."
+          >
+            <DatePicker style={{ width: '100%' }} format="YYYY-MM-DD" />
+          </Form.Item>
+        ) : (
+          <>
+            <Form.Item name="startAt" label="Początek" rules={[{ required: true, message: 'Podaj datę początku' }]}>
+              <DatePicker showTime style={{ width: '100%' }} format="YYYY-MM-DD HH:mm" />
+            </Form.Item>
+            <Form.Item name="endAt" label="Koniec" rules={[{ required: true, message: 'Podaj datę końca' }]}>
+              <DatePicker showTime style={{ width: '100%' }} format="YYYY-MM-DD HH:mm" />
+            </Form.Item>
+          </>
+        )}
+
         <Form.Item
           name="cenaWywolawcza"
-          label="Cena wywoławcza (zł)"
-          rules={[{ required: true, message: 'Podaj cenę wywoławczą' }]}
+          label={przedaukcja ? 'Orientacyjna cena wywoławcza (zł)' : 'Cena wywoławcza (zł)'}
+          rules={przedaukcja ? [] : [{ required: true, message: 'Podaj cenę wywoławczą' }]}
           tooltip="Pełne złote — od tej kwoty liczona jest siatka postąpień."
         >
           <InputNumber style={{ width: '100%' }} min={0} precision={0} />
@@ -102,19 +155,40 @@ function CreateAuctionForm({ listing, onCreated }: { listing: any; onCreated: ()
           {/* min=1: postąpienie 0 znosiłoby obowiązek przebijania oferty */}
           <InputNumber style={{ width: '100%' }} min={1} precision={0} />
         </Form.Item>
+        {!przedaukcja && (
+          <Form.Item
+            name="antiSnipingMinutes"
+            label="Przedłużanie na finiszu (anti-sniping, min)"
+            tooltip="Oferta w ostatnich N minutach przesuwa koniec tak, by zostało N minut. 0 = wyłączone."
+          >
+            <InputNumber style={{ width: '100%' }} min={0} max={120} addonAfter="min" />
+          </Form.Item>
+        )}
+
         <Form.Item
-          name="antiSnipingMinutes"
-          label="Przedłużanie na finiszu (anti-sniping, min)"
-          tooltip="Oferta w ostatnich N minutach przesuwa koniec tak, by zostało N minut. 0 = wyłączone."
+          label="Widoczna dla wszystkich dealerów"
+          tooltip="Wyłącz, aby skierować ofertę tylko do dealerów handlujących wybranymi markami. Pozostali jej nie zobaczą i nie dostaną maila."
         >
-          <InputNumber style={{ width: '100%' }} min={0} max={120} addonAfter="min" />
+          <Switch checked={dlaWszystkich} onChange={setDlaWszystkich} />
         </Form.Item>
-        <Form.Item name="autostart" label="Autostart" valuePropName="checked">
-          <Switch />
-        </Form.Item>
+        {!dlaWszystkich && (
+          <Form.Item
+            name="targetMakeIds"
+            label="Grupy mailingowe (marki)"
+            rules={[{ required: true, message: 'Wybierz co najmniej jedną markę' }]}
+          >
+            <MailingGroupsField placeholder="np. Toyota, KGM…" />
+          </Form.Item>
+        )}
+
+        {!przedaukcja && (
+          <Form.Item name="autostart" label="Autostart" valuePropName="checked">
+            <Switch />
+          </Form.Item>
+        )}
         <Form.Item>
           <Button type="primary" htmlType="submit" loading={submitting}>
-            Utwórz aukcję
+            {przedaukcja ? 'Utwórz zapowiedź' : 'Utwórz aukcję'}
           </Button>
         </Form.Item>
       </Form>
@@ -269,14 +343,20 @@ export default function EditListingPage({ params }: { params: Promise<{ id: stri
                 {AUCTION_STATUS[auction.status as keyof typeof AUCTION_STATUS]?.label || auction.status}
               </Tag>
             </Descriptions.Item>
+            {auction.plannedAt && (
+              <Descriptions.Item label="Planowany termin">{formatDateTime(auction.plannedAt)}</Descriptions.Item>
+            )}
             {auction.startAt && <Descriptions.Item label="Początek">{formatDateTime(auction.startAt)}</Descriptions.Item>}
             {auction.endAt && <Descriptions.Item label="Koniec">{formatDateTime(auction.endAt)}</Descriptions.Item>}
             {auction.cenaWywolawcza != null && (
               <Descriptions.Item label="Cena wywoławcza">{formatPLN(Number(auction.cenaWywolawcza))}</Descriptions.Item>
             )}
+            <Descriptions.Item label="Odbiorcy">
+              {auction.targetAll === false ? <Tag color="geekblue">wybrane grupy</Tag> : <Tag>wszyscy dealerzy</Tag>}
+            </Descriptions.Item>
           </Descriptions>
           <Button type="primary" style={{ marginTop: 12 }} onClick={() => router.push(`/importer/aukcje/${auction.id}`)}>
-            Przejdź do aukcji
+            {auction.status === 'PREAUCTION' ? 'Przejdź do zapowiedzi' : 'Przejdź do aukcji'}
           </Button>
         </Card>
       ) : (

@@ -15,6 +15,7 @@ import WzorApiEmailSettings from '@/components/settings/WzorApiEmailSettings';
 import ApiKeysManager from '@/components/settings/ApiKeysManager';
 import RegulaminSettings from '@/components/settings/RegulaminSettings';
 import PolitykaPrywatnosciSettings from '@/components/settings/PolitykaPrywatnosciSettings';
+import PreAuctionSettings from '@/components/settings/PreAuctionSettings';
 
 const { Title, Text } = Typography;
 const { TextArea } = Input;
@@ -177,6 +178,9 @@ export default function SettingsPage() {
       </div>
       <div style={{ marginTop: 20 }}>
         <PolitykaPrywatnosciSettings />
+      </div>
+      <div style={{ marginTop: 20 }}>
+        <PreAuctionSettings />
       </div>
       <div style={{ marginTop: 20 }}>
         <SmtpSettings />

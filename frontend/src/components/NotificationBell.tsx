@@ -11,7 +11,7 @@ import { useRouter } from 'next/navigation';
 import { Badge, Button, Popover, List, Typography, Empty, Spin, App } from 'antd';
 import {
   BellOutlined, DollarOutlined, WarningOutlined, TrophyOutlined, ClockCircleOutlined,
-  StopOutlined, RedoOutlined, InfoCircleOutlined, UserAddOutlined,
+  StopOutlined, RedoOutlined, InfoCircleOutlined, UserAddOutlined, CalendarOutlined,
 } from '@ant-design/icons';
 import { fetcher } from '@/lib/swr';
 import { plural } from '@/lib/format';
@@ -42,6 +42,21 @@ function ago(d: string): string {
   return `${days} ${plural(days, ['dzień', 'dni', 'dni'])} temu`;
 }
 
+/**
+ * Dokąd prowadzi kliknięcie w powiadomienie.
+ *
+ * Zapowiedź przedaukcyjna jest wyjątkiem: dealer nie ma dostępu do jej karty
+ * (aukcja jeszcze nie ruszyła, `/dealer/aukcje/:id` odpowiada 404), więc kierujemy
+ * go na listę planowanych aukcji. Importer ma normalną kartę aukcji.
+ */
+function celPowiadomienia(n: Notif, isImporter: boolean): string | null {
+  if (n.type === 'REGISTRATION_REQUEST') return '/importer/uzytkownicy';
+  if (!n.auctionId) return null;
+  if (isImporter) return `/importer/aukcje/${n.auctionId}`;
+  if (n.type === 'PREAUCTION_ANNOUNCED') return '/dealer/zapowiedzi';
+  return `/dealer/aukcje/${n.auctionId}`;
+}
+
 function typeIcon(type: string) {
   switch (type) {
     case 'BID_PLACED': return <DollarOutlined style={{ color: '#34c759' }} />;
@@ -50,6 +65,8 @@ function typeIcon(type: string) {
     case 'AUCTION_ENDED': return <ClockCircleOutlined style={{ color: '#0a84ff' }} />;
     case 'AUCTION_CANCELLED': return <StopOutlined style={{ color: '#ff453a' }} />;
     case 'AUCTION_RELISTED': return <RedoOutlined style={{ color: '#0a84ff' }} />;
+    case 'AUCTION_NEW': return <TrophyOutlined style={{ color: '#34c759' }} />;
+    case 'PREAUCTION_ANNOUNCED': return <CalendarOutlined style={{ color: '#bf5af2' }} />;
     case 'REGISTRATION_REQUEST': return <UserAddOutlined style={{ color: '#0a84ff' }} />;
     default: return <InfoCircleOutlined style={{ color: '#98989d' }} />;
   }
@@ -88,12 +105,7 @@ export default function NotificationBell() {
     const toShow = fresh.filter((i) => !i.isRead);
     if (!toShow.length) return;
 
-    const routeFor = (n: Notif) =>
-      n.type === 'REGISTRATION_REQUEST'
-        ? '/importer/uzytkownicy'
-        : n.auctionId
-          ? (role !== 'DEALER' ? `/importer/aukcje/${n.auctionId}` : `/dealer/aukcje/${n.auctionId}`)
-          : null;
+    const routeFor = (n: Notif) => celPowiadomienia(n, role !== 'DEALER');
     const hidden = typeof document !== 'undefined' && document.hidden;
 
     if (toShow.length > 3) {
@@ -135,12 +147,7 @@ export default function NotificationBell() {
       try { await api.post(`/notifications/${n.id}/read`); } catch { /* ignore */ }
       mutate();
     }
-    const target =
-      n.type === 'REGISTRATION_REQUEST'
-        ? '/importer/uzytkownicy'
-        : n.auctionId
-          ? (isImporter ? `/importer/aukcje/${n.auctionId}` : `/dealer/aukcje/${n.auctionId}`)
-          : null;
+    const target = celPowiadomienia(n, isImporter);
     if (target) router.push(target);
   };
 

@@ -34,6 +34,12 @@ export interface EquipmentGroup {
   fields: EquipmentField[];
 }
 
-export type AuctionStatus = 'DRAFT' | 'SCHEDULED' | 'ACTIVE' | 'ENDED' | 'AWARDED' | 'CANCELLED';
+export type AuctionStatus = 'DRAFT' | 'PREAUCTION' | 'SCHEDULED' | 'ACTIVE' | 'ENDED' | 'AWARDED' | 'CANCELLED';
+
+/** Marka ze słownika pełniąca rolę grupy mailingowej. */
+export interface MailingMake {
+  id: string;
+  name: string;
+}
 export type ListingStatus = 'DRAFT' | 'PUBLISHED' | 'ARCHIVED';
 export type BidOutcome = 'LEADING' | 'OUTBID' | 'WON' | 'LOST' | 'PENDING';

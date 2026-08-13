@@ -7,12 +7,36 @@ const auctionsModule: FastifyPluginAsync = async (app: FastifyInstance) => {
   await app.register(auctionsRoutes);
 };
 
-// Sweeper: co 30 s aktualizuje statusy aukcji wg czasu (start/koniec).
+/**
+ * Zadania cykliczne modułu aukcji:
+ *  - co 30 s  — statusy aukcji wg czasu (start/koniec) i powiadomienie o starcie,
+ *  - co 10 min — zapowiedzi przedaukcyjne w skonfigurowanych progach.
+ *
+ * Oba przebiegi mają wartownika `w toku`. Wysyłają e-maile i zapisują dziennik
+ * wysyłek, więc nałożenie się dwóch przebiegów (wolna baza, wolny SMTP) oznaczałoby
+ * podwójne powiadomienie o tej samej aukcji.
+ */
+function cyklicznie(nazwa: string, intervalMs: number, zadanie: () => Promise<void>) {
+  let wToku = false;
+  const run = async () => {
+    if (wToku) return;
+    wToku = true;
+    try {
+      await zadanie();
+    } catch (err) {
+      logger.error({ err }, `Błąd zadania cyklicznego: ${nazwa}`);
+    } finally {
+      wToku = false;
+    }
+  };
+  void run();
+  setInterval(() => void run(), intervalMs);
+}
+
 export async function init(_app: FastifyInstance) {
-  const run = () => AuctionsService.sweepStatuses().catch((err) => logger.error({ err }, 'Błąd sweepera aukcji'));
-  run();
-  setInterval(run, 30_000);
-  logger.info('Sweeper aukcji uruchomiony (co 30 s)');
+  cyklicznie('sweeper aukcji', 30_000, () => AuctionsService.sweepStatuses());
+  cyklicznie('zapowiedzi przedaukcyjne', 10 * 60_000, () => AuctionsService.sweepPreAuctionReports());
+  logger.info('Sweeper aukcji uruchomiony (co 30 s), zapowiedzi przedaukcyjne (co 10 min)');
 }
 
 export default auctionsModule;

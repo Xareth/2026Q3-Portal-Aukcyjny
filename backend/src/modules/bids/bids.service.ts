@@ -4,6 +4,7 @@
 import { prisma } from '../../core/database/client.js';
 import { NotFoundError, BadRequestError, ForbiddenError } from '../../core/exceptions/ApiError.js';
 import { effectiveStatus, maskVin } from '../auctions/auctions.service.js';
+import { canDealerSee } from '../auctions/targeting.js';
 import { sendMailAsync, isEmailConfigured } from '../../core/email/mailer.js';
 import { outbidEmail } from '../../core/email/templates.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
@@ -25,6 +26,15 @@ export const BidsService = {
 
     const status = effectiveStatus(auction);
     if (status !== 'ACTIVE') throw new BadRequestError('Aukcja nie jest aktywna — nie można składać ofert.');
+
+    /**
+     * Grupy mailingowe działają też tutaj, nie tylko na liście aukcji. Sam filtr
+     * widoczności zatrzymuje przeglądanie, ale nie żądanie POST wysłane wprost na
+     * znany identyfikator — aukcja zamknięta dla grupy musi odrzucać także oferty.
+     */
+    if (!(await canDealerSee(auctionId, dealerId))) {
+      throw new NotFoundError('Nie znaleziono aukcji.');
+    }
 
     const min = num(auction.minPostapienie) ?? DEFAULT_STEP;
     const anchor = num(auction.cenaWywolawcza);

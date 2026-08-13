@@ -6,10 +6,15 @@
 import { prisma } from '../../core/database/client.js';
 import { NotFoundError, BadRequestError, ConflictError } from '../../core/exceptions/ApiError.js';
 import { sendMailAsync, isEmailConfigured } from '../../core/email/mailer.js';
-import { wonEmail, auctionEndedLeaderEmail } from '../../core/email/templates.js';
+import {
+  wonEmail, auctionEndedLeaderEmail, nowaAukcjaEmail, zapowiedzAukcjiEmail,
+  type PozycjaZapowiedzi,
+} from '../../core/email/templates.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { EventsService } from '../notifications/events.service.js';
+import { SettingsService } from '../settings/settings.service.js';
 import { minNextBid as nextBidThreshold, normalizeStep, DEFAULT_STEP } from '../../core/utils/bidding.js';
+import { visibilityFilter, canDealerSee, targetDealers, walidujMarki } from './targeting.js';
 import type { CreateAuctionInput, UpdateAuctionInput } from './auctions.schemas.js';
 
 /** Distinct id dealerów, którzy złożyli oferty w danej aukcji. */
@@ -32,7 +37,12 @@ function num(d: any): number | null {
 
 /** Efektywny status aukcji z uwzględnieniem czasu (bez zapisu do bazy). */
 export function effectiveStatus(a: { status: string; startAt: Date | null; endAt: Date | null }, now = new Date()): string {
-  if (a.status === 'DRAFT' || a.status === 'CANCELLED' || a.status === 'AWARDED' || a.status === 'ENDED') {
+  // PREAUCTION jest sterowane ręcznie (importer sam decyduje, kiedy zapowiedź
+  // staje się aukcją) — czas jej nie zmienia, mimo że aukcja ma już plannedAt.
+  if (
+    a.status === 'DRAFT' || a.status === 'PREAUCTION' || a.status === 'CANCELLED'
+    || a.status === 'AWARDED' || a.status === 'ENDED'
+  ) {
     return a.status;
   }
   // SCHEDULED lub ACTIVE — liczymy wg czasu
@@ -99,6 +109,179 @@ function listingForDealer(listing: any, revealFull: boolean) {
   return { ...rest, vin: maskVin(vin) };
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// GRUPY MAILINGOWE — zapis kierowania i wysyłki
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** Nadpisuje listę grup docelowych aukcji (pełne zastąpienie, nie dokładanie). */
+async function zapiszKierowanie(auctionId: string, makeIds: string[]) {
+  const poprawne = await walidujMarki(makeIds);
+  await prisma.$transaction([
+    prisma.auctionTargetMake.deleteMany({ where: { auctionId } }),
+    prisma.auctionTargetMake.createMany({
+      data: poprawne.map((makeId) => ({ auctionId, makeId })),
+      skipDuplicates: true,
+    }),
+  ]);
+  return poprawne;
+}
+
+/** Etykiety marek docelowych — do pokazania importerowi. */
+async function etykietyGrup(auction: { targetAll: boolean; targetMakes?: { make?: { id: string; name: string } }[] }) {
+  if (auction.targetAll) return [];
+  return (auction.targetMakes ?? [])
+    .map((t) => t.make)
+    .filter(Boolean)
+    .map((m) => ({ id: m!.id, name: m!.name }));
+}
+
+/**
+ * Powiadomienie o starcie aukcji — e-mail + dzwonek w panelu, tylko do dealerów
+ * z grup docelowych.
+ *
+ * Domyślnie jednorazowe: dziennik AuctionMailing chroni przed powtórką, gdy
+ * sweeper zobaczy tę samą aukcję w kolejnym przebiegu. `force` używa „wystaw
+ * ponownie" — tam nowy cykl licytacji naprawdę zasługuje na nowe powiadomienie.
+ */
+async function wyslijStartowe(auctionId: string, opts: { force?: boolean } = {}) {
+  if (!opts.force) {
+    const juz = await prisma.auctionMailing.findFirst({ where: { auctionId, kind: 'START' } });
+    if (juz) return { recipients: 0, skipped: true };
+  }
+
+  const auction = await prisma.auction.findUnique({
+    where: { id: auctionId },
+    include: { listing: { select: { marka: true, model: true, wersja: true } } },
+  });
+  if (!auction) return { recipients: 0, skipped: true };
+
+  const dealerzy = await targetDealers(auctionId);
+  const vehicle = vehicleLabel(auction.listing);
+
+  await NotificationsService.notifyMany(dealerzy.map((d) => d.id), {
+    type: 'AUCTION_NEW',
+    title: 'Nowa aukcja',
+    body: `Ruszyła licytacja pojazdu „${vehicle}".`,
+    auctionId,
+  });
+
+  if (isEmailConfigured()) {
+    for (const d of dealerzy) {
+      if (!d.email) continue;
+      sendMailAsync({
+        to: d.email,
+        ...nowaAukcjaEmail(d.fullName, vehicle, auctionId, {
+          cenaWywolawcza: num(auction.cenaWywolawcza),
+          endAt: auction.endAt,
+        }),
+      });
+    }
+  }
+
+  await prisma.auctionMailing.create({
+    data: { auctionId, kind: 'START', threshold: 0, recipients: dealerzy.length },
+  });
+  return { recipients: dealerzy.length, skipped: false };
+}
+
+/** Progi wysyłki zapowiedzi (dni przed planowaną datą), malejąco. */
+async function progiZapowiedzi(): Promise<number[]> {
+  const raw = await SettingsService.getPreAuctionReportDays();
+  const progi = raw
+    .split(',')
+    .map((s) => parseInt(s.trim(), 10))
+    .filter((n) => Number.isFinite(n) && n > 0 && n <= 3650);
+  return [...new Set(progi)].sort((a, b) => b - a);
+}
+
+/** Ile pełnych dni zostało do daty (w górę — „za 0,5 dnia" to nadal jutro). */
+function dniDo(data: Date, now: Date): number {
+  return Math.ceil((data.getTime() - now.getTime()) / 86_400_000);
+}
+
+type PrzedaukcjaDoWysylki = {
+  id: string;
+  plannedAt: Date | null;
+  cenaWywolawcza: any;
+  listing: { marka: string; model: string; wersja: string | null; rokProdukcji: number | null; przebieg: number | null } | null;
+};
+
+/**
+ * Wysyła zapowiedź o wskazanych przedaukcjach.
+ *
+ * Grupujemy po dealerze, nie po pojeździe: dealer zapisany na trzy marki dostaje
+ * jeden e-mail z trzema pozycjami zamiast trzech osobnych wiadomości.
+ */
+async function wyslijZapowiedzi(
+  przedaukcje: PrzedaukcjaDoWysylki[],
+  kind: 'PREAUCTION' | 'MANUAL',
+  threshold: number,
+  actorId: string | null,
+) {
+  const now = new Date();
+  // dealerId -> { dane dealera, pozycje }
+  const wg = new Map<string, { dealer: { id: string; email: string; fullName: string }; pozycje: PozycjaZapowiedzi[] }>();
+  const objete = new Map<string, number>(); // auctionId -> liczba odbiorców
+
+  for (const a of przedaukcje) {
+    const dealerzy = await targetDealers(a.id);
+    objete.set(a.id, dealerzy.length);
+    const pozycja: PozycjaZapowiedzi = {
+      vehicle: vehicleLabel(a.listing),
+      rokProdukcji: a.listing?.rokProdukcji ?? null,
+      przebieg: a.listing?.przebieg ?? null,
+      plannedAt: a.plannedAt,
+      cenaWywolawcza: num(a.cenaWywolawcza),
+    };
+    for (const d of dealerzy) {
+      const wpis = wg.get(d.id) ?? { dealer: d, pozycje: [] };
+      wpis.pozycje.push(pozycja);
+      wg.set(d.id, wpis);
+    }
+
+    // Powiadomienie w aplikacji — jedno na pojazd, żeby dzwonek prowadził do konkretu
+    const kiedy = a.plannedAt ? a.plannedAt.toLocaleDateString('pl-PL') : 'termin do potwierdzenia';
+    await NotificationsService.notifyMany(dealerzy.map((d) => d.id), {
+      type: 'PREAUCTION_ANNOUNCED',
+      title: 'Planowana aukcja',
+      body: `„${pozycja.vehicle}" — planowany termin: ${kiedy}.`,
+      auctionId: a.id,
+    });
+  }
+
+  if (isEmailConfigured()) {
+    for (const { dealer, pozycje } of wg.values()) {
+      if (!dealer.email) continue;
+      // Sortujemy po dacie — dealer czyta listę od najbliższego terminu
+      const posortowane = [...pozycje].sort(
+        (x, y) => (x.plannedAt?.getTime() ?? Infinity) - (y.plannedAt?.getTime() ?? Infinity),
+      );
+      sendMailAsync({ to: dealer.email, ...zapowiedzAukcjiEmail(dealer.fullName, posortowane, now) });
+    }
+  }
+
+  // Dziennik — osobny wpis na każdą przedaukcję, żeby próg nie wystrzelił drugi raz
+  for (const a of przedaukcje) {
+    await prisma.auctionMailing.create({
+      data: { auctionId: a.id, kind, threshold, recipients: objete.get(a.id) ?? 0, actorId },
+    });
+    await EventsService.log(a.id, {
+      type: 'PREAUCTION_REPORT',
+      message: kind === 'MANUAL'
+        ? `Wysłano zapowiedź ręcznie (${objete.get(a.id) ?? 0} dealerów)`
+        : `Wysłano zapowiedź automatycznie — próg ${threshold} dni (${objete.get(a.id) ?? 0} dealerów)`,
+      actorId,
+    });
+  }
+
+  return { auctions: przedaukcje.length, dealers: wg.size };
+}
+
+/** Dane przedaukcji potrzebne do złożenia zapowiedzi. */
+const przedaukcjaInclude = {
+  listing: { select: { marka: true, model: true, wersja: true, rokProdukcji: true, przebieg: true } },
+} as const;
+
 export const AuctionsService = {
   // ─────────────────────── IMPORTER ───────────────────────
 
@@ -109,7 +292,11 @@ export const AuctionsService = {
 
     const now = new Date();
     let status: any = 'DRAFT';
-    if (input.startAt && input.endAt) {
+    if (input.preAuction) {
+      // Przedaukcja: zapowiedź z orientacyjnym terminem. Harmonogram licytacji
+      // (startAt/endAt) można uzupełnić później — dopiero on ją uruchamia.
+      status = 'PREAUCTION';
+    } else if (input.startAt && input.endAt) {
       if (input.endAt <= input.startAt) throw new BadRequestError('Zakończenie musi być późniejsze niż start.');
       if (input.autostart) {
         status = input.startAt <= now ? 'ACTIVE' : 'SCHEDULED';
@@ -129,12 +316,30 @@ export const AuctionsService = {
         status,
         startAt: input.startAt ?? null,
         endAt: input.endAt ?? null,
+        plannedAt: input.plannedAt ?? null,
         cenaWywolawcza: input.cenaWywolawcza ?? null,
         minPostapienie: input.minPostapienie ?? DEFAULT_STEP,
         antiSnipingMinutes: input.antiSnipingMinutes ?? 5,
+        targetAll: input.targetAll ?? true,
       },
     });
-    await EventsService.log(created.id, { type: 'CREATED', message: `Utworzono aukcję (status: ${status})` });
+    if (input.targetAll === false) {
+      await zapiszKierowanie(created.id, input.targetMakeIds ?? []);
+    }
+
+    const opisGrup = input.targetAll === false
+      ? `grupy: ${(input.targetMakeIds ?? []).length}`
+      : 'dla wszystkich dealerów';
+    await EventsService.log(created.id, {
+      type: 'CREATED',
+      message: `Utworzono ${status === 'PREAUCTION' ? 'przedaukcję' : 'aukcję'} (status: ${status}, ${opisGrup})`,
+    });
+
+    // Aukcja, która od razu przyjmuje oferty, od razu też jest ogłaszana.
+    // Zaplanowana czeka na sweepera — dealer i tak zobaczy ją dopiero po starcie.
+    if (status === 'ACTIVE') {
+      try { await wyslijStartowe(created.id); } catch { /* powiadomienia pomocnicze */ }
+    }
     return created;
   },
 
@@ -157,14 +362,28 @@ export const AuctionsService = {
     if (auction.status === 'ENDED' && docelowyKoniec && docelowyKoniec > new Date()) {
       throw new BadRequestError('Aukcja jest zakończona — aby wznowić licytację, użyj „wystaw ponownie".');
     }
+    // Kierowanie do grup zapisujemy tylko wtedy, gdy przyszło w żądaniu — inaczej
+    // edycja samego harmonogramu kasowałaby ustawione wcześniej grupy.
+    if (input.targetAll !== undefined) {
+      if (input.targetAll) {
+        await prisma.auctionTargetMake.deleteMany({ where: { auctionId: id } });
+      } else {
+        await zapiszKierowanie(id, input.targetMakeIds ?? []);
+      }
+    } else if (input.targetMakeIds !== undefined && !auction.targetAll) {
+      await zapiszKierowanie(id, input.targetMakeIds);
+    }
+
     return prisma.auction.update({
       where: { id },
       data: {
         startAt: input.startAt ?? undefined,
         endAt: input.endAt ?? undefined,
+        plannedAt: input.plannedAt ?? undefined,
         cenaWywolawcza: input.cenaWywolawcza ?? undefined,
         minPostapienie: input.minPostapienie ?? undefined,
         antiSnipingMinutes: input.antiSnipingMinutes ?? undefined,
+        targetAll: input.targetAll ?? undefined,
       },
     });
   },
@@ -181,12 +400,25 @@ export const AuctionsService = {
       throw new BadRequestError('Aukcja jest anulowana — użyj „wystaw ponownie", aby rozpocząć nowy cykl.');
     }
     if (auction.status === 'ACTIVE') throw new BadRequestError('Aukcja już trwa.');
-    if (!auction.startAt || !auction.endAt) throw new BadRequestError('Ustaw datę startu i zakończenia przed uruchomieniem.');
+    if (!auction.startAt || !auction.endAt) {
+      throw new BadRequestError(
+        auction.status === 'PREAUCTION'
+          ? 'Przedaukcja nie ma jeszcze harmonogramu — ustaw datę startu i zakończenia, aby ją uruchomić.'
+          : 'Ustaw datę startu i zakończenia przed uruchomieniem.',
+      );
+    }
     const now = new Date();
     if (auction.endAt <= now) throw new BadRequestError('Data zakończenia już minęła.');
     const status = auction.startAt <= now ? 'ACTIVE' : 'SCHEDULED';
+    const zZapowiedzi = auction.status === 'PREAUCTION';
     const updated = await prisma.auction.update({ where: { id }, data: { status } });
-    await EventsService.log(id, { type: 'STARTED', message: 'Aukcja rozpoczęta' });
+    await EventsService.log(id, {
+      type: 'STARTED',
+      message: zZapowiedzi ? 'Zapowiedź zamieniona w aukcję — licytacja rozpoczęta' : 'Aukcja rozpoczęta',
+    });
+    if (status === 'ACTIVE') {
+      try { await wyslijStartowe(id); } catch { /* powiadomienia pomocnicze */ }
+    }
     return updated;
   },
 
@@ -337,6 +569,10 @@ export const AuctionsService = {
         body: `Aukcja „${vehicle}" została wznowiona — możesz licytować ponownie.`,
         auctionId: id,
       });
+      // Nowy cykl licytacji ogłaszamy całej grupie docelowej, nie tylko dawnym
+      // uczestnikom — poprzednio aukcja mogła nie zebrać ofert właśnie dlatego,
+      // że trafiła w zły moment.
+      await wyslijStartowe(id, { force: true });
     } catch {
       /* powiadomienia pomocnicze */
     }
@@ -350,6 +586,7 @@ export const AuctionsService = {
       orderBy: { createdAt: 'desc' },
       include: {
         listing: { select: listingCardForImporter },
+        targetMakes: { include: { make: { select: { id: true, name: true } } } },
         _count: { select: { bids: true } },
       },
     });
@@ -363,6 +600,9 @@ export const AuctionsService = {
           storedStatus: a.status,
           startAt: a.startAt,
           endAt: a.endAt,
+          plannedAt: a.plannedAt,
+          targetAll: a.targetAll,
+          targetMakes: await etykietyGrup(a),
           cenaWywolawcza: num(a.cenaWywolawcza),
           minPostapienie: num(a.minPostapienie),
           antiSnipingMinutes: a.antiSnipingMinutes,
@@ -395,6 +635,8 @@ export const AuctionsService = {
             attachments: { orderBy: { order: 'asc' } },
           },
         },
+        targetMakes: { include: { make: { select: { id: true, name: true } } } },
+        mailings: { orderBy: { sentAt: 'desc' } },
         bids: {
           orderBy: [{ amount: 'desc' }, { createdAt: 'asc' }],
           include: { dealer: { select: { id: true, fullName: true, companyName: true, email: true, phone: true } } },
@@ -403,12 +645,18 @@ export const AuctionsService = {
     });
     if (!auction) throw new NotFoundError('Nie znaleziono aukcji.');
     const now = new Date();
+    // Ilu dealerów obejmie kolejna wysyłka — importer widzi to, zanim kliknie
+    // „wyślij", bo aukcja skierowana do marki bez zapisanych dealerów nie trafi
+    // do nikogo, a bez tej liczby wygląda tak samo jak każda inna.
+    const zasieg = (await targetDealers(auction.id)).length;
     return {
       ...auction,
       status: effectiveStatus(auction, now),
       storedStatus: auction.status,
       cenaWywolawcza: num(auction.cenaWywolawcza),
       minPostapienie: num(auction.minPostapienie),
+      targetMakes: await etykietyGrup(auction),
+      targetDealersCount: zasieg,
       bids: auction.bids.map((b) => ({
         id: b.id,
         amount: num(b.amount),
@@ -421,10 +669,13 @@ export const AuctionsService = {
 
   // ─────────────────────── DEALER ───────────────────────
 
-  /** Lista aktywnych aukcji dla dealera (karty). */
+  /** Lista aktywnych aukcji dla dealera (karty) — tylko z jego grup mailingowych. */
   async liveForDealer(dealerId: string) {
     const auctions = await prisma.auction.findMany({
-      where: { status: { in: ['ACTIVE', 'SCHEDULED'] } },
+      where: {
+        status: { in: ['ACTIVE', 'SCHEDULED'] },
+        ...(await visibilityFilter(dealerId)),
+      },
       orderBy: { endAt: 'asc' },
       include: { listing: { select: listingCardForDealer } },
     });
@@ -497,6 +748,16 @@ export const AuctionsService = {
     if (eff !== 'ACTIVE' && myBidsCount === 0) {
       throw new NotFoundError('Nie znaleziono aukcji.');
     }
+
+    /**
+     * Grupy mailingowe. Aukcja skierowana do wybranych marek nie jest dla dealera
+     * spoza tych grup — także wtedy, gdy trwa i zna jej adres. Wyjątkiem jest
+     * dealer, który zdążył już w niej licytować (grupy mogły zostać zawężone po
+     * fakcie); odcięcie go od własnych ofert byłoby gorsze niż pokazanie aukcji.
+     */
+    if (myBidsCount === 0 && !(await canDealerSee(id, dealerId))) {
+      throw new NotFoundError('Nie znaleziono aukcji.');
+    }
     const currentHighest = top ? num(top.amount) : null;
     const min = normalizeStep(num(auction.minPostapienie));
     const minNextBid = nextBidThreshold(num(auction.cenaWywolawcza), min, currentHighest);
@@ -526,16 +787,133 @@ export const AuctionsService = {
     };
   },
 
+  // ─────────────────────── PRZEDAUKCJE (ZAPOWIEDZI) ───────────────────────
+
+  /**
+   * Zapowiedzi widoczne dla dealera — pojazdy planowane do wystawienia.
+   *
+   * Świadomie bez ceny wywoławczej i VIN-u: to jeszcze nie oferta, tylko sygnał,
+   * że warto zaplanować budżet. Pełne dane dealer zobaczy, gdy aukcja ruszy.
+   */
+  async announcementsForDealer(dealerId: string) {
+    const auctions = await prisma.auction.findMany({
+      where: { status: 'PREAUCTION', ...(await visibilityFilter(dealerId)) },
+      orderBy: [{ plannedAt: 'asc' }, { createdAt: 'desc' }],
+      include: { listing: { select: listingCardForDealer } },
+    });
+    return auctions.map((a) => ({
+      id: a.id,
+      plannedAt: a.plannedAt,
+      listing: {
+        ...a.listing,
+        mainPhoto: (a.listing as any).photos?.[0]?.url ?? null,
+      },
+    }));
+  },
+
+  /** Lista przedaukcji dla importera (do panelu zapowiedzi). */
+  async preAuctionsForImporter() {
+    const auctions = await prisma.auction.findMany({
+      where: { status: 'PREAUCTION' },
+      orderBy: [{ plannedAt: 'asc' }, { createdAt: 'desc' }],
+      include: {
+        listing: { select: listingCardForImporter },
+        targetMakes: { include: { make: { select: { id: true, name: true } } } },
+        mailings: { orderBy: { sentAt: 'desc' }, take: 1 },
+      },
+    });
+    return Promise.all(
+      auctions.map(async (a) => ({
+        id: a.id,
+        plannedAt: a.plannedAt,
+        targetAll: a.targetAll,
+        targetMakes: await etykietyGrup(a),
+        targetDealersCount: (await targetDealers(a.id)).length,
+        lastMailingAt: a.mailings[0]?.sentAt ?? null,
+        cenaWywolawcza: num(a.cenaWywolawcza),
+        listing: {
+          ...a.listing,
+          cenaBrutto: num((a.listing as any).cenaBrutto),
+          mainPhoto: (a.listing as any).photos?.[0]?.url ?? null,
+        },
+      })),
+    );
+  },
+
+  /** Ręczna wysyłka zapowiedzi dla wskazanych przedaukcji („wyślij raport teraz"). */
+  async sendPreAuctionReport(auctionIds: string[], actorId: string) {
+    const przedaukcje = await prisma.auction.findMany({
+      where: { id: { in: auctionIds }, status: 'PREAUCTION' },
+      include: przedaukcjaInclude,
+    });
+    if (!przedaukcje.length) {
+      throw new BadRequestError('Nie znaleziono przedaukcji do wysłania (mogły już zostać uruchomione).');
+    }
+    return wyslijZapowiedzi(przedaukcje, 'MANUAL', 0, actorId);
+  },
+
+  /**
+   * Automatyczne zapowiedzi — wysyłka w skonfigurowanych progach przed planowaną datą.
+   *
+   * Próg „odpala się" raz, w paśmie między nim a progiem bliższym: dla progów
+   * 60 i 30 dni zapowiedź 60-dniowa idzie, gdy do terminu jest 31–60 dni, a
+   * 30-dniowa — gdy 30 lub mniej. Bez tego pasma przedaukcja dodana na 20 dni
+   * przed terminem wysłałaby od razu obie zapowiedzi, jedną po drugiej.
+   */
+  async sweepPreAuctionReports() {
+    const progi = await progiZapowiedzi();
+    if (!progi.length) return;
+
+    const now = new Date();
+    const przedaukcje = await prisma.auction.findMany({
+      where: { status: 'PREAUCTION', plannedAt: { not: null } },
+      include: { ...przedaukcjaInclude, mailings: { where: { kind: 'PREAUCTION' } } },
+    });
+    if (!przedaukcje.length) return;
+
+    // auctionId pogrupowane wg progu, który ma teraz wystrzelić
+    const doWysylki = new Map<number, typeof przedaukcje>();
+    for (const a of przedaukcje) {
+      const dni = dniDo(a.plannedAt!, now);
+      // Najbliższy (najmniejszy) próg, który już objął tę datę
+      const prog = [...progi].reverse().find((p) => p >= dni);
+      if (prog === undefined) continue; // termin jeszcze poza wszystkimi progami
+      if (a.mailings.some((m) => m.threshold === prog)) continue; // ten próg już poszedł
+      const lista = doWysylki.get(prog) ?? [];
+      lista.push(a);
+      doWysylki.set(prog, lista);
+    }
+
+    for (const [prog, lista] of doWysylki) {
+      await wyslijZapowiedzi(lista, 'PREAUCTION', prog, null);
+    }
+  },
+
   // ─────────────────────── SWEEPER ───────────────────────
 
   /** Aktualizuje w bazie statusy aukcji wg czasu (SCHEDULED→ACTIVE→ENDED). */
   async sweepStatuses() {
     const now = new Date();
-    // SCHEDULED, których czas startu już nadszedł, a koniec jeszcze nie
+    // SCHEDULED, których czas startu już nadszedł, a koniec jeszcze nie.
+    // Identyfikatory zbieramy przed zmianą statusu — po niej nie da się już
+    // odróżnić aukcji, która właśnie ruszyła, od takiej, która trwa od godziny,
+    // a to o tej pierwszej trzeba powiadomić dealerów.
+    const startujace = await prisma.auction.findMany({
+      where: { status: 'SCHEDULED', startAt: { lte: now }, endAt: { gt: now } },
+      select: { id: true },
+    });
     await prisma.auction.updateMany({
       where: { status: 'SCHEDULED', startAt: { lte: now }, endAt: { gt: now } },
       data: { status: 'ACTIVE' },
     });
+    for (const a of startujace) {
+      try {
+        await EventsService.log(a.id, { type: 'STARTED', message: 'Aukcja rozpoczęta (harmonogram)' });
+        await wyslijStartowe(a.id);
+      } catch {
+        /* powiadomienia pomocnicze */
+      }
+    }
 
     // Aukcje, które właśnie się kończą (przed zmianą statusu — do powiadomień)
     const ending = await prisma.auction.findMany({

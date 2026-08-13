@@ -84,6 +84,7 @@ const STAGE_RANK: Record<string, number> = {
   ENDED: 10,      // aukcja zakończona czasowo — czeka na decyzję importera
   ACTIVE: 20,     // trwa licytacja
   SCHEDULED: 30,  // zaplanowana
+  PREAUCTION: 35, // przedaukcja (zapowiedź) — termin orientacyjny, bez licytacji
   READY: 40,      // ogłoszenie opublikowane, gotowe do wystawienia (brak/DRAFT aukcji)
   DRAFT: 50,      // szkic ogłoszenia
   AWARDED: 60,    // rozstrzygnięta
@@ -94,7 +95,10 @@ const STAGE_RANK: Record<string, number> = {
 /** Etap wiersza w lejku na podstawie statusu ogłoszenia i efektywnego statusu aukcji. */
 function deriveStage(listingStatus: string, eff: string | null): string {
   if (eff) {
-    if (eff === 'ENDED' || eff === 'ACTIVE' || eff === 'SCHEDULED' || eff === 'AWARDED' || eff === 'CANCELLED') {
+    if (
+      eff === 'ENDED' || eff === 'ACTIVE' || eff === 'SCHEDULED' || eff === 'PREAUCTION'
+      || eff === 'AWARDED' || eff === 'CANCELLED'
+    ) {
       return eff;
     }
     // eff === 'DRAFT' — aukcja utworzona, ale bez harmonogramu: liczymy jako przygotowane.
@@ -210,6 +214,8 @@ export const ListingsService = {
               storedStatus: a.status,
               startAt: a.startAt,
               endAt: a.endAt,
+              plannedAt: a.plannedAt,
+              targetAll: a.targetAll,
               cenaWywolawcza: num(a.cenaWywolawcza),
               minPostapienie: num(a.minPostapienie),
               antiSnipingMinutes: a.antiSnipingMinutes,
@@ -226,6 +232,9 @@ export const ListingsService = {
     const timeKey = (r: (typeof rows)[number]): number => {
       if (r.auction && r.stage === 'SCHEDULED') {
         return r.auction.startAt ? new Date(r.auction.startAt).getTime() : MAX; // najbliższy start na górze
+      }
+      if (r.auction && r.stage === 'PREAUCTION') {
+        return r.auction.plannedAt ? new Date(r.auction.plannedAt).getTime() : MAX; // najbliższy planowany termin
       }
       if (r.auction && (r.stage === 'ACTIVE' || r.stage === 'ENDED')) {
         return r.auction.endAt ? new Date(r.auction.endAt).getTime() : MAX; // najbliższy koniec na górze

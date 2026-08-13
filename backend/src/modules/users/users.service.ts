@@ -24,19 +24,51 @@ async function issueInvite(userId: string, fullName: string, email: string) {
   return { link: inviteLink(token), emailed };
 }
 
+/**
+ * Zapisuje marki (grupy mailingowe) dealera — pełne zastąpienie listy.
+ *
+ * Nieistniejące identyfikatory odsiewamy zamiast pozwolić im wywrócić zapis na
+ * kluczu obcym: przypisanie grup to element edycji konta, a nie osobna operacja,
+ * i literówka w jednej marce nie powinna kasować zmiany nazwiska czy telefonu.
+ */
+async function zapiszMarkiDealera(dealerId: string, makeIds: string[]) {
+  const unikalne = [...new Set(makeIds.filter(Boolean))];
+  const istniejace = unikalne.length
+    ? await prisma.carMake.findMany({ where: { id: { in: unikalne } }, select: { id: true } })
+    : [];
+  await prisma.$transaction([
+    prisma.dealerMake.deleteMany({ where: { dealerId } }),
+    prisma.dealerMake.createMany({
+      data: istniejace.map((m) => ({ dealerId, makeId: m.id })),
+      skipDuplicates: true,
+    }),
+  ]);
+}
+
+/** Dane użytkownika wraz z markami — do list i kart w panelu administratora. */
+function publicUserZMarkami(u: any) {
+  return {
+    ...publicUser(u),
+    makes: (u.makes ?? []).map((m: any) => ({ id: m.make.id, name: m.make.name })),
+  };
+}
+
+const zMarkami = { makes: { include: { make: { select: { id: true, name: true } } } } } as const;
+
 export const UsersService = {
   async list(role?: string) {
     const users = await prisma.user.findMany({
       where: role ? { role: role as any } : undefined,
       orderBy: { createdAt: 'desc' },
+      include: zMarkami,
     });
-    return users.map(publicUser);
+    return users.map(publicUserZMarkami);
   },
 
   async get(id: string) {
-    const user = await prisma.user.findUnique({ where: { id } });
+    const user = await prisma.user.findUnique({ where: { id }, include: zMarkami });
     if (!user) throw new NotFoundError('Nie znaleziono użytkownika.');
-    return publicUser(user);
+    return publicUserZMarkami(user);
   },
 
   async create(input: CreateUserInput) {
@@ -59,6 +91,8 @@ export const UsersService = {
         isActive: input.isActive ?? true,
       },
     });
+
+    if (input.makeIds?.length) await zapiszMarkiDealera(user.id, input.makeIds);
 
     const result: any = publicUser(user);
     if (useInvite) {
@@ -102,8 +136,12 @@ export const UsersService = {
       }
     }
 
-    const updated = await prisma.user.update({ where: { id }, data: input });
-    return publicUser(updated);
+    // makeIds nie jest kolumną User — trafia do osobnej tabeli DealerMake.
+    const { makeIds, ...pola } = input;
+    if (makeIds !== undefined) await zapiszMarkiDealera(id, makeIds);
+
+    const updated = await prisma.user.update({ where: { id }, data: pola, include: zMarkami });
+    return publicUserZMarkami(updated);
   },
 
   async resetPassword(id: string, newPassword: string) {

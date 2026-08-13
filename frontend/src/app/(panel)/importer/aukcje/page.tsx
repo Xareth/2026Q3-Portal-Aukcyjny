@@ -17,13 +17,16 @@ import Countdown from '@/components/Countdown';
 
 const { Title, Text } = Typography;
 
-type Stage = 'ENDED' | 'ACTIVE' | 'SCHEDULED' | 'READY' | 'DRAFT' | 'AWARDED' | 'CANCELLED' | 'ARCHIVED';
+type Stage =
+  | 'ENDED' | 'ACTIVE' | 'SCHEDULED' | 'PREAUCTION' | 'READY' | 'DRAFT'
+  | 'AWARDED' | 'CANCELLED' | 'ARCHIVED';
 
 // Metadane etapów lejka (kolejność = ranga z backendu).
 const STAGE: Record<Stage, { label: string; color: string; group: FilterGroup }> = {
   ENDED: { label: 'Do rozstrzygnięcia', color: 'orange', group: 'attention' },
   ACTIVE: { label: 'Trwa licytacja', color: 'green', group: 'live' },
   SCHEDULED: { label: 'Zaplanowana', color: 'blue', group: 'scheduled' },
+  PREAUCTION: { label: 'Zapowiedź', color: 'purple', group: 'announced' },
   READY: { label: 'Gotowe do aukcji', color: 'cyan', group: 'prep' },
   DRAFT: { label: 'Szkic', color: 'default', group: 'prep' },
   AWARDED: { label: 'Rozstrzygnięta', color: 'gold', group: 'closed' },
@@ -31,7 +34,7 @@ const STAGE: Record<Stage, { label: string; color: string; group: FilterGroup }>
   ARCHIVED: { label: 'Zarchiwizowane', color: 'default', group: 'closed' },
 };
 
-type FilterGroup = 'attention' | 'live' | 'scheduled' | 'prep' | 'closed';
+type FilterGroup = 'attention' | 'live' | 'scheduled' | 'announced' | 'prep' | 'closed';
 type FilterValue = 'ALL' | FilterGroup;
 
 const FILTERS: { label: string; value: FilterValue }[] = [
@@ -39,6 +42,7 @@ const FILTERS: { label: string; value: FilterValue }[] = [
   { label: 'Do decyzji', value: 'attention' },
   { label: 'Trwają', value: 'live' },
   { label: 'Zaplanowane', value: 'scheduled' },
+  { label: 'Zapowiedzi', value: 'announced' },
   { label: 'Przygotowane', value: 'prep' },
   { label: 'Zamknięte', value: 'closed' },
 ];
@@ -64,6 +68,8 @@ interface PipelineRow {
     status: Stage;
     startAt: string | null;
     endAt: string | null;
+    plannedAt: string | null;
+    targetAll: boolean;
     cenaWywolawcza: number | null;
     bidsCount: number;
     currentHighest: number | null;
@@ -83,7 +89,9 @@ export default function ImporterPipelinePage() {
 
   // Liczniki grup do „chipsów" u góry.
   const counts = useMemo(() => {
-    const c: Record<FilterGroup, number> = { attention: 0, live: 0, scheduled: 0, prep: 0, closed: 0 };
+    const c: Record<FilterGroup, number> = {
+      attention: 0, live: 0, scheduled: 0, announced: 0, prep: 0, closed: 0,
+    };
     for (const r of rows) c[STAGE[r.stage].group]++;
     return c;
   }, [rows]);
@@ -212,6 +220,16 @@ export default function ImporterPipelinePage() {
             </div>
           );
         }
+        if (r.stage === 'PREAUCTION') {
+          return (
+            <div>
+              <Text>planowana</Text>
+              <div style={{ fontSize: 11, color: '#98989d' }}>
+                {a.plannedAt ? formatDateTime(a.plannedAt) : 'termin do ustalenia'}
+              </div>
+            </div>
+          );
+        }
         if (r.stage === 'ENDED') {
           return (
             <div>
@@ -231,7 +249,10 @@ export default function ImporterPipelinePage() {
       render: (_, r) => {
         if (r.auction) {
           const cta =
-            r.stage === 'ENDED' ? 'Rozstrzygnij' : r.stage === 'AWARDED' ? 'Szczegóły' : 'Otwórz aukcję';
+            r.stage === 'ENDED' ? 'Rozstrzygnij'
+              : r.stage === 'AWARDED' ? 'Szczegóły'
+                : r.stage === 'PREAUCTION' ? 'Otwórz zapowiedź'
+                  : 'Otwórz aukcję';
           return (
             <Space>
               <Button
@@ -294,6 +315,7 @@ export default function ImporterPipelinePage() {
         <Tag color="orange">Do decyzji: {counts.attention}</Tag>
         <Tag color="green">Trwają: {counts.live}</Tag>
         <Tag color="blue">Zaplanowane: {counts.scheduled}</Tag>
+        <Tag color="purple">Zapowiedzi: {counts.announced}</Tag>
         <Tag color="cyan">Przygotowane: {counts.prep}</Tag>
         <Tag>Zamknięte: {counts.closed}</Tag>
       </Space>

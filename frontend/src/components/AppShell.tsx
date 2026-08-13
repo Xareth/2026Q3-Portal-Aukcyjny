@@ -4,7 +4,7 @@ import React, { useState } from 'react';
 import { Layout, Menu, Typography, Tag, Button, Dropdown, Avatar, Grid, Modal, Descriptions } from 'antd';
 import {
   CarOutlined, AppstoreOutlined, TeamOutlined, MenuOutlined, SettingOutlined,
-  DollarOutlined, LogoutOutlined, UserOutlined, TrophyOutlined, QuestionCircleOutlined,
+  DollarOutlined, LogoutOutlined, UserOutlined, TrophyOutlined, QuestionCircleOutlined, CalendarOutlined,
   PhoneOutlined, MailOutlined, ReadOutlined, FileTextOutlined, SafetyCertificateOutlined,
 } from '@ant-design/icons';
 import { usePathname, useRouter } from 'next/navigation';
@@ -27,6 +27,7 @@ function menuForRole(role: Role) {
   if (role === 'DEALER') {
     return [
       { key: '/dealer/aukcje', icon: <TrophyOutlined />, label: 'Aukcje' },
+      { key: '/dealer/zapowiedzi', icon: <CalendarOutlined />, label: 'Planowane aukcje' },
       { key: '/dealer/moje-oferty', icon: <DollarOutlined />, label: 'Moje oferty' },
       { key: '/pomoc', icon: <ReadOutlined />, label: 'Instrukcja' },
     ];
