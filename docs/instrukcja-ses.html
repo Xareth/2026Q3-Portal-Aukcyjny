@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<title>Portal Aukcyjny — konfiguracja wysyłki e-mail (Amazon SES)</title>
+<style>
+  body { font-family: -apple-system, "Segoe UI", Roboto, Arial, sans-serif; color:#1c1c1e; margin: 20mm 18mm; font-size: 13px; line-height: 1.5; }
+  @page { size: A4; margin: 0; }
+  h1 { color:#0a1020; margin:0 0 2px; font-size: 25px; }
+  h2 { color:#0a1020; font-size: 17px; margin: 26px 0 8px; padding-bottom: 5px; border-bottom: 2px solid #e6f0ff; }
+  h3 { color:#0a1020; font-size: 14px; margin: 16px 0 6px; }
+  .sub { color:#6b7280; margin-bottom: 16px; }
+  .env { display:inline-block; background:#e6f0ff; color:#0a5bd0; padding:3px 10px; border-radius:6px; font-weight:600; font-size:12px; }
+  table { width:100%; border-collapse:collapse; margin: 12px 0; }
+  th, td { border:1px solid #e5e7eb; padding:7px 10px; text-align:left; vertical-align: top; }
+  th { background:#eff5ff; font-size:12px; }
+  td { font-size:12px; }
+  code { background:#eef2f7; padding:1px 6px; border-radius:4px; font-size:11.5px; }
+  pre { background:#f6f8fb; border:1px solid #e5e7eb; border-radius:8px; padding:10px 12px; font-size:11px; overflow:auto; margin: 8px 0; }
+  .box { background:#f4f7fc; border:1px solid #d9e6fb; border-radius:8px; padding:12px 14px; margin: 10px 0 16px; }
+  .warn { background:#fff7ed; border:1px solid #fed7aa; border-radius:8px; padding:10px 14px; margin:12px 0; font-size:12px; }
+  .danger { background:#fef2f2; border:1px solid #fecaca; border-radius:8px; padding:10px 14px; margin:12px 0; font-size:12px; }
+  ol { padding-left: 20px; } ul { padding-left: 20px; }
+  li { margin: 4px 0; }
+  .krok { background:#0a5bd0; color:#fff; border-radius:50%; display:inline-block; width:20px; height:20px; text-align:center; line-height:20px; font-size:12px; font-weight:700; margin-right:6px; }
+  .muted { color:#6b7280; font-size:11.5px; }
+  /* Nagłówek kroku nie może zostać sam na dole strony, a ramki i wiersze tabel
+     nie powinny być przecinane w połowie — inaczej wydruk robi się nieczytelny. */
+  h2, h3 { break-after: avoid; page-break-after: avoid; }
+  tr, pre, .box, .warn, .danger { break-inside: avoid; page-break-inside: avoid; }
+</style>
+</head>
+<body>
+
+<h1>Konfiguracja wysyłki e-mail (Amazon SES)</h1>
+<div class="sub">Portal Aukcyjny <span class="env">aukcje.aadc.pl</span> — instrukcja krok po kroku</div>
+
+<div class="box">
+  <b>Po co to jest.</b> Portal wysyła wiadomości do dealerów i pracowników: zaproszenia do
+  założenia konta, linki do resetu hasła, powiadomienia o nowych aukcjach i o rozstrzygnięciu
+  licytacji. Żeby te maile docierały — i nie trafiały do spamu — portal musi wysyłać je
+  z <b>Waszej domeny</b>, przez usługę Amazon SES na <b>Waszym koncie AWS</b>.
+</div>
+
+<div class="warn">
+  <b>Ważne na start:</b> do Amazona <u>nie wysyła się prośby o konto</u>. Konto AWS zakłada się
+  samodzielnie przez stronę — trwa to kilkanaście minut. Jedyna rzecz, o którą się wnioskuje,
+  to <b>wyjście z trybu testowego</b> (krok 6), i robi się to formularzem w panelu, nie mailem.
+</div>
+
+<h3>Co trzeba przygotować przed startem</h3>
+<table>
+  <tr><th style="width:32%">Element</th><th>Uwagi</th></tr>
+  <tr><td><b>Karta płatnicza</b></td><td>AWS wymaga jej przy zakładaniu konta. Pobiera 1&nbsp;USD weryfikacyjnego i zwraca. Sama wysyłka maili jest bardzo tania — patrz „Koszty”.</td></tr>
+  <tr><td><b>Numer telefonu</b></td><td>Do weryfikacji SMS-em lub telefonicznie.</td></tr>
+  <tr><td><b>Dostęp do DNS domeny <code>aadc.pl</code></b></td><td>Trzeba dodać kilka rekordów. U Was zajmuje się tym osoba, która konfigurowała subdomenę <code>aukcje.aadc.pl</code>.</td></tr>
+  <tr><td><b>Adres e-mail nadawcy</b></td><td>Proponujemy <code>aukcje@aadc.pl</code> — będzie widoczny dla dealerów jako nadawca.</td></tr>
+</table>
+
+<h2><span class="krok">1</span>Założenie konta AWS</h2>
+<ol>
+  <li>Wejdźcie na <code>https://portal.aws.amazon.com/billing/signup</code>.</li>
+  <li>Podajcie firmowy adres e-mail (najlepiej skrzynkę współdzieloną, np. <code>it@aadc.pl</code>,
+      a nie prywatną — to konto właścicielskie i nie powinno zniknąć wraz z jedną osobą) oraz nazwę konta.</li>
+  <li>Potwierdźcie adres kodem z maila, ustawcie hasło.</li>
+  <li>Wybierzcie typ konta <b>Business</b>, uzupełnijcie dane firmy i NIP.</li>
+  <li>Podajcie dane karty i zweryfikujcie numer telefonu.</li>
+  <li>Przy wyborze planu wsparcia zaznaczcie <b>Basic support — Free</b>. Płatne plany nie są potrzebne.</li>
+</ol>
+<div class="box">
+  Po zalogowaniu, w prawym górnym rogu konsoli, ustawcie region na
+  <b>Europe (Frankfurt) eu-central-1</b>. To ważne: tożsamości i klucze w SES działają
+  <u>w obrębie jednego regionu</u>, a portal jest skonfigurowany właśnie na Frankfurt.
+  Jeśli wybierzecie inny region, trzeba nam go podać.
+</div>
+
+<h2><span class="krok">2</span>Włączenie SES i weryfikacja domeny</h2>
+<p>Weryfikacja domeny to potwierdzenie, że macie do niej prawo. Bez tego Amazon nie pozwoli
+wysyłać maili „od <code>@aadc.pl</code>”.</p>
+<ol>
+  <li>W wyszukiwarce konsoli AWS wpiszcie <b>SES</b> i wejdźcie w <i>Amazon Simple Email Service</i>.</li>
+  <li>Z menu po lewej wybierzcie <b>Identities</b> → <b>Create identity</b>.</li>
+  <li>Zaznaczcie <b>Domain</b> i wpiszcie <code>aadc.pl</code>.
+      <div class="muted">Weryfikacja całej domeny jest wygodniejsza niż pojedynczego adresu —
+      pozwala potem wysyłać z dowolnego adresu w tej domenie bez kolejnych zgód.</div></li>
+  <li>Zostawcie włączone <b>Easy DKIM</b> oraz <b>Publish DNS records to Route&nbsp;53</b>
+      <u>odznaczone</u> (domena nie jest w Route 53).</li>
+  <li>Kliknijcie <b>Create identity</b>. Amazon pokaże <b>3 rekordy CNAME</b>.</li>
+  <li>Przekażcie te rekordy osobie od DNS i poproście o dodanie ich w domenie <code>aadc.pl</code>.</li>
+  <li>Po dodaniu rekordów status zmieni się na <b>Verified</b> — zwykle w kilkanaście minut,
+      czasem do 72 godzin.</li>
+</ol>
+<div class="warn">
+  <b>Zalecane dodatkowo (lepsza dostarczalność):</b> w zakładce tożsamości włączcie
+  <b>Custom MAIL FROM domain</b> (np. <code>mail.aadc.pl</code>) — Amazon poda rekordy MX i TXT/SPF.
+  Warto też dodać rekord DMARC. Bez tego maile działają, ale częściej trafiają do spamu.
+</div>
+
+<h2><span class="krok">3</span>Utworzenie użytkownika technicznego (IAM)</h2>
+<p>Portal nie loguje się Waszym hasłem — dostaje własny, ograniczony klucz, który może
+wyłącznie wysyłać maile. Nie da się nim nic skasować ani zobaczyć rachunków.</p>
+<ol>
+  <li>W konsoli AWS wejdźcie w usługę <b>IAM</b> → <b>Users</b> → <b>Create user</b>.</li>
+  <li>Nazwa: <code>portal-aukcyjny-ses</code>. <b>Nie</b> zaznaczajcie dostępu do konsoli.</li>
+  <li>W kroku uprawnień wybierzcie <b>Attach policies directly</b> → <b>Create policy</b> →
+      zakładka <b>JSON</b> i wklejcie:</li>
+</ol>
+<pre>{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "PortalAukcyjnyWysylkaIDiagnostyka",
+      "Effect": "Allow",
+      "Action": [
+        "ses:SendEmail",
+        "ses:GetAccount",
+        "ses:ListEmailIdentities"
+      ],
+      "Resource": "*"
+    }
+  ]
+}</pre>
+<p class="muted">
+  <code>ses:SendEmail</code> — wysyłka wiadomości.
+  <code>ses:GetAccount</code> i <code>ses:ListEmailIdentities</code> — odczyt stanu konta,
+  dzięki czemu panel portalu sam pokazuje, czy konto jest jeszcze w trybie testowym
+  i czy adres nadawcy jest zweryfikowany. Bez nich wysyłka działa, ale diagnostyka nie.
+</p>
+<ol start="4">
+  <li>Nazwijcie politykę <code>PortalAukcyjnySES</code> i zapiszcie, po czym przypiszcie ją użytkownikowi.</li>
+</ol>
+
+<h2><span class="krok">4</span>Wygenerowanie kluczy dostępu</h2>
+<ol>
+  <li>Wejdźcie w utworzonego użytkownika → zakładka <b>Security credentials</b>.</li>
+  <li><b>Access keys</b> → <b>Create access key</b>.</li>
+  <li>Jako przypadek użycia wskażcie <b>Application running outside AWS</b>, potwierdźcie.</li>
+  <li>Zapiszcie obie wartości: <b>Access key ID</b> (zaczyna się od <code>AKIA…</code>)
+      oraz <b>Secret access key</b>.</li>
+</ol>
+<div class="danger">
+  <b>Secret access key pokazuje się tylko raz.</b> Po zamknięciu okna nie da się go odczytać —
+  można jedynie wygenerować nowy. I nie wysyłajcie go zwykłym mailem: to hasło do wysyłki
+  z Waszej domeny. Bezpieczniej przekazać go telefonicznie, SMS-em, menedżerem haseł
+  albo wpisać samodzielnie w panelu portalu (patrz krok 7).
+</div>
+
+<h2><span class="krok">5</span>Przekazanie danych do konfiguracji portalu</h2>
+<table>
+  <tr><th style="width:34%">Dane</th><th>Przykład / uwagi</th></tr>
+  <tr><td><b>Region AWS</b></td><td><code>eu-central-1</code> (Frankfurt), jeśli wybraliście inny — podajcie jaki</td></tr>
+  <tr><td><b>Access key ID</b></td><td><code>AKIA…</code> — można mailem, to nie jest sekret sam w sobie</td></tr>
+  <tr><td><b>Secret access key</b></td><td><b>kanałem bezpiecznym</b>, nie mailem</td></tr>
+  <tr><td><b>Adres nadawcy</b></td><td><code>aukcje@aadc.pl</code></td></tr>
+  <tr><td><b>Nazwa nadawcy</b></td><td>np. <code>Portal Aukcyjny AADC</code> — to widzi dealer w skrzynce</td></tr>
+</table>
+
+<h2><span class="krok">6</span>Wyjście z trybu testowego (production access)</h2>
+<p>Nowe konto SES startuje w tzw. <b>piaskownicy</b>: wysyła maksymalnie 200 wiadomości na dobę
+i <u>wyłącznie na adresy wcześniej zweryfikowane w SES</u>. W praktyce znaczy to, że dealerzy
+nie dostaną żadnego maila, dopóki tego nie zmienicie.</p>
+<ol>
+  <li>W SES wejdźcie w <b>Account dashboard</b>.</li>
+  <li>Kliknijcie <b>Request production access</b>.</li>
+  <li>Wypełnijcie formularz:
+    <ul>
+      <li><b>Mail type:</b> Transactional</li>
+      <li><b>Website URL:</b> <code>https://aukcje.aadc.pl</code></li>
+      <li><b>Use case description</b> — opiszcie po angielsku, czym jest system. Można użyć gotowego tekstu:</li>
+    </ul>
+  </li>
+</ol>
+<pre>We operate a closed B2B vehicle auction portal for our authorised dealer network.
+The system sends only transactional messages to named business users who already
+have an account with us: account invitations, password reset links, notifications
+about new auctions and auction results.
+
+Recipients are our contracted dealers - there is no marketing, no purchased lists
+and no public sign-up. Recipients are added by our administrator and can be removed
+on request. We handle bounces and complaints by disabling the affected account.
+
+Expected volume: up to a few hundred messages per day.</pre>
+<ol start="4">
+  <li>Wyślijcie wniosek. Odpowiedź przychodzi zwykle <b>w ciągu 24 godzin</b>.</li>
+</ol>
+<div class="warn">
+  Jeśli Amazon poprosi o doprecyzowanie — odpiszcie w wątku. Odmowy zdarzają się głównie przy
+  ogólnikowych opisach; przy jasno opisanej wysyłce transakcyjnej do własnych kontrahentów
+  wniosek przechodzi standardowo.
+</div>
+
+<h2><span class="krok">7</span>Wpisanie danych w portalu</h2>
+<p>Ten krok wykonujemy my albo administrator portalu po Waszej stronie — cokolwiek wygodniejsze.
+Jeśli chcecie, żeby sekret nie przechodził przez nikogo innego, możecie wpisać go sami:</p>
+<ol>
+  <li>Zaloguj się na <code>https://aukcje.aadc.pl</code> kontem administratora.</li>
+  <li>Menu <b>Ustawienia</b> → karta <b>Amazon SES (wysyłka bezpośrednia)</b>.</li>
+  <li>Uzupełnij region, Access key ID, Secret access key, adres i nazwę nadawcy.</li>
+  <li>Kliknij <b>Zapisz i ustaw jako dostawcę</b>.</li>
+  <li>Kliknij <b>Sprawdź połączenie z AWS</b> — portal pokaże stan konta: czy jest poza
+      piaskownicą, jaki ma limit dobowy i czy adres nadawcy jest zweryfikowany.</li>
+  <li>Kliknij <b>Wyślij testowy e-mail</b> — wiadomość przyjdzie na adres zalogowanego administratora.</li>
+</ol>
+<div class="box">
+  Secret access key jest zapisywany po stronie serwera i <b>nigdy nie wraca do przeglądarki</b> —
+  po zapisaniu pole pokazuje tylko kropki. Przy późniejszej edycji zostawienie go pustym
+  oznacza „nie zmieniaj”.
+</div>
+
+<h2>Koszty</h2>
+<table>
+  <tr><th style="width:34%">Pozycja</th><th>Stawka</th></tr>
+  <tr><td>Wysłane wiadomości</td><td>0,10 USD za 1000 wiadomości</td></tr>
+  <tr><td>Załączniki / dane</td><td>0,12 USD za każdy 1 GB danych wychodzących</td></tr>
+  <tr><td>Konto AWS, sama usługa SES</td><td>bez opłaty stałej</td></tr>
+</table>
+<p class="muted">Przy kilkuset mailach dziennie realny koszt to rząd kilku złotych miesięcznie.
+Stawki mogą się zmieniać — aktualne są na stronie cennika Amazon SES.</p>
+
+<h2>Najczęstsze problemy</h2>
+<table>
+  <tr><th style="width:38%">Objaw</th><th>Przyczyna i rozwiązanie</th></tr>
+  <tr>
+    <td>Maile nie docierają do nikogo poza administratorem</td>
+    <td>Konto jest jeszcze w piaskownicy. Wykonajcie krok 6.</td>
+  </tr>
+  <tr>
+    <td>Portal pokazuje „Adres nadawcy nie jest zweryfikowany”</td>
+    <td>Domena nie przeszła weryfikacji albo została zweryfikowana <b>w innym regionie</b> niż ustawiony w portalu. Tożsamości SES nie są współdzielone między regionami.</td>
+  </tr>
+  <tr>
+    <td>„Nieprawidłowy Access Key ID” / „Nieprawidłowy Secret Access Key”</td>
+    <td>Literówka przy kopiowaniu albo klucz został skasowany w IAM. Wygenerujcie nowy (krok 4).</td>
+  </tr>
+  <tr>
+    <td>„Klucz IAM nie ma uprawnień do SES”</td>
+    <td>Polityka z kroku 3 nie została przypisana użytkownikowi.</td>
+  </tr>
+  <tr>
+    <td>Maile trafiają do spamu</td>
+    <td>Skonfigurujcie Custom MAIL FROM (SPF) i DMARC — patrz uwaga przy kroku 2.</td>
+  </tr>
+  <tr>
+    <td>„Wysyłka wstrzymana przez AWS”</td>
+    <td>Amazon zawiesza konta o wysokim odsetku odbić i skarg. Sprawdźcie zakładkę <i>Reputation metrics</i> w SES.</td>
+  </tr>
+</table>
+
+<div class="box" style="margin-top:18px">
+  <b>Gdyby cokolwiek było niejasne</b> — możemy przejść przez konfigurację razem, telefonicznie
+  albo na współdzielonym ekranie. Najwygodniej, gdy przy komputerze jest osoba mająca dostęp
+  do DNS domeny <code>aadc.pl</code>.
+</div>
+
+</body>
+</html>
