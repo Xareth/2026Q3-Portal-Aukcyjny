@@ -295,12 +295,26 @@ Jeśli wolisz, żeby sekret nie przechodził przez nikogo innego, wpisz go samod
 <h2>Koszty</h2>
 <table>
   <tr><th style="width:34%">Pozycja</th><th>Stawka</th></tr>
-  <tr><td>Wysłane wiadomości</td><td>0,10 USD za 1000 wiadomości</td></tr>
+  <tr><td>Wysłane wiadomości</td><td>0,10 USD za 1000 wiadomości (rozliczenie bez planu)</td></tr>
   <tr><td>Załączniki / dane</td><td>0,12 USD za każdy 1 GB danych wychodzących</td></tr>
   <tr><td>Konto AWS, sama usługa SES</td><td>bez opłaty stałej</td></tr>
 </table>
-<p class="muted">Przy kilkuset mailach dziennie realny koszt to rząd kilku złotych miesięcznie.
-Stawki mogą się zmieniać — aktualne są na stronie cennika Amazon SES.</p>
+
+<h3>Czy jest darmowy limit?</h3>
+<p>Nie ma już stałej puli darmowych maili. Historycznie SES dawał 62&nbsp;000 wiadomości
+miesięcznie przy wysyłce z serwera w chmurze AWS — ten limit został wycofany, a zastępujący
+go pakiet 3000 wiadomości miesięcznie przez pierwszy rok nie jest już dostępny dla nowych kont.</p>
+<p>Zamiast tego nowe konta AWS dostają <b>do 200 USD w kredytach</b> do wykorzystania na usługi
+AWS, w tym SES. Kredyty trzeba zużyć <b>w ciągu 12 miesięcy od założenia konta</b>.</p>
+<div class="box">
+  <b>Co to znaczy w praktyce.</b> Przy stawce 0,10 USD za 1000 wiadomości pula 200 USD
+  odpowiada około <b>2 milionom maili</b>. Przy skali portalu — kilkaset wiadomości dziennie,
+  czyli rzędu 10&nbsp;000 miesięcznie — to koszt około <b>1 USD miesięcznie</b>, więc przez
+  pierwszy rok wysyłka będzie w praktyce bezpłatna, a potem symboliczna.
+</div>
+<p class="muted">Amazon zmienia zasady cennika i pakietów startowych — powyższe odpowiada stanowi
+na sierpień 2026. Przed założeniem konta warto rzucić okiem na aktualny cennik Amazon SES,
+bo AWS wprowadził też plany abonamentowe o innych stawkach za tysiąc wiadomości.</p>
 
 <h2>Najczęstsze problemy</h2>
 <table>
