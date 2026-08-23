@@ -9,7 +9,7 @@
  * celowo maskuje ten numer dealerom do czasu wygrania aukcji.
  *
  * Użycie (domyślnie tryb podglądu — nic nie wgrywa):
- *   PORTAL_URL=https://aukcje.motortest.pl \
+ *   PORTAL_URL=https://aukcje.aadc.pl \
  *   PORTAL_EMAIL=… PORTAL_PASSWORD=… \
  *   ZDJECIA_DIR=/ścieżka/do/zdjecia \
  *   node scripts/import-zdjec.mjs

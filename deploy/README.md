@@ -137,7 +137,7 @@ docker compose up -d --build
 # 4. Kontrola
 docker compose ps
 docker compose logs --tail=50 backend
-curl -s https://aukcje.motortest.pl/api/health
+curl -s https://aukcje.aadc.pl/api/health
 ```
 
 Można przebudować pojedynczą usługę — `docker compose up -d --build backend`

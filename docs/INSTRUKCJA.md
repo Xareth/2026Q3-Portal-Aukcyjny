@@ -3,7 +3,7 @@
 Instrukcja użytkownika portalu aukcyjnego samochodów używanych. Portal służy do
 sprzedaży pojazdów przez importera w formie **aukcji**, w których **dealerzy**
 składają oferty (kwoty **brutto**). Dostępny pod adresem, który przekaże
-administrator (np. `https://aukcje.motortest.pl`).
+administrator (np. `https://aukcje.aadc.pl`).
 
 > **Skrót:** Importer wystawia pojazd → ustawia aukcję → dealerzy licytują →
 > po zakończeniu importer wybiera zwycięzcę. Wszystko dzieje się w jednym,

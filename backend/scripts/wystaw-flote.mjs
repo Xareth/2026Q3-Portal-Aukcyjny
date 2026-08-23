@@ -9,7 +9,7 @@
  * więc powtórne uruchomienie tylko uzupełnia braki.
  *
  * Użycie (domyślnie tryb podglądu — nic nie wystawia):
- *   PORTAL_URL=https://aukcje.motortest.pl \
+ *   PORTAL_URL=https://aukcje.aadc.pl \
  *   PORTAL_EMAIL=… PORTAL_PASSWORD=… \
  *   node scripts/wystaw-flote.mjs
  *
