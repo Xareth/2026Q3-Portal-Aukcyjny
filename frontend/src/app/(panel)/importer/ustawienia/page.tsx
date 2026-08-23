@@ -11,7 +11,9 @@ import api, { apiError } from '@/lib/api';
 import { BRANDING_KEY } from '@/lib/useBranding';
 import { useAuthStore } from '@/stores/authStore';
 import SmtpSettings from '@/components/settings/SmtpSettings';
+import EmailProviderSettings from '@/components/settings/EmailProviderSettings';
 import WzorApiEmailSettings from '@/components/settings/WzorApiEmailSettings';
+import SesSettings from '@/components/settings/SesSettings';
 import ApiKeysManager from '@/components/settings/ApiKeysManager';
 import RegulaminSettings from '@/components/settings/RegulaminSettings';
 import PolitykaPrywatnosciSettings from '@/components/settings/PolitykaPrywatnosciSettings';
@@ -97,11 +99,11 @@ export default function SettingsPage() {
           <Card title="Logo i favicon" className="apple-card">
             <Text type="secondary" style={{ fontSize: 13 }}>Logo (widoczne w menu i na logowaniu)</Text>
             <div style={{ display: 'flex', alignItems: 'center', gap: 16, margin: '10px 0 20px' }}>
-              <div style={{ width: 120, height: 60, background: '#0a0a0a', borderRadius: 8, display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
+              <div style={{ width: 120, height: 60, background: 'var(--surface-sunken)', borderRadius: 8, display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
                 {data.logoUrl ? (
                   <img src={data.logoUrl} alt="logo" style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }} />
                 ) : (
-                  <PictureOutlined style={{ fontSize: 28, color: '#48484a' }} />
+                  <PictureOutlined style={{ fontSize: 28, color: 'var(--icon-placeholder)' }} />
                 )}
               </div>
               <Space direction="vertical">
@@ -118,11 +120,11 @@ export default function SettingsPage() {
 
             <Text type="secondary" style={{ fontSize: 13 }}>Favicon (ikona karty przeglądarki)</Text>
             <div style={{ display: 'flex', alignItems: 'center', gap: 16, marginTop: 10 }}>
-              <div style={{ width: 48, height: 48, background: '#0a0a0a', borderRadius: 8, display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
+              <div style={{ width: 48, height: 48, background: 'var(--surface-sunken)', borderRadius: 8, display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
                 {data.faviconUrl ? (
                   <img src={data.faviconUrl} alt="favicon" style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }} />
                 ) : (
-                  <PictureOutlined style={{ fontSize: 20, color: '#48484a' }} />
+                  <PictureOutlined style={{ fontSize: 20, color: 'var(--icon-placeholder)' }} />
                 )}
               </div>
               <Space direction="vertical">
@@ -182,8 +184,15 @@ export default function SettingsPage() {
       <div style={{ marginTop: 20 }}>
         <PreAuctionSettings />
       </div>
+      {/* Poczta: najpierw wybór dostawcy, potem konfiguracja każdego z nich. */}
+      <div style={{ marginTop: 20 }}>
+        <EmailProviderSettings />
+      </div>
       <div style={{ marginTop: 20 }}>
         <SmtpSettings />
+      </div>
+      <div style={{ marginTop: 20 }}>
+        <SesSettings />
       </div>
       <div style={{ marginTop: 20 }}>
         <WzorApiEmailSettings />

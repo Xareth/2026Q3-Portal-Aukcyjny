@@ -114,7 +114,7 @@ export default function GalleryUploader({ listingId, photos, onChange }: Gallery
               <div
                 key={p.id}
                 style={{
-                  border: '1px solid rgba(255,255,255,0.1)',
+                  border: '1px solid var(--hairline-strong)',
                   borderRadius: 8,
                   overflow: 'hidden',
                   position: 'relative',

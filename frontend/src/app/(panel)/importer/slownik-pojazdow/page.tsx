@@ -62,7 +62,7 @@ function ModelList({ make, onChanged }: { make: Make; onChanged: () => void }) {
       {make.models.length === 0 && <Text type="secondary">Brak modeli.</Text>}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 4 }}>
         {make.models.map((m) => (
-          <div key={m.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '2px 8px', borderRadius: 6, background: 'rgba(255,255,255,0.03)' }}>
+          <div key={m.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '2px 8px', borderRadius: 6, background: 'var(--fill-faint)' }}>
             <Text editable={{ onChange: (v) => renameModel(m.id, v), tooltip: 'Edytuj nazwę' }} style={{ marginBottom: 0 }}>
               {m.name}
             </Text>

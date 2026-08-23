@@ -142,7 +142,7 @@ export default function ApiKeysManager() {
         footer={[<Button key="ok" type="primary" onClick={() => setNewKey(null)}>Skopiowałem, zamknij</Button>]}
       >
         <Alert type="warning" showIcon style={{ marginBottom: 12 }} message="Skopiuj klucz teraz — nie zobaczysz go ponownie." />
-        <Paragraph copyable={{ text: newKey || '' }} style={{ background: '#0a0a0a', padding: 12, borderRadius: 8, wordBreak: 'break-all', fontFamily: 'monospace' }}>
+        <Paragraph copyable={{ text: newKey || '' }} style={{ background: 'var(--surface-sunken)', padding: 12, borderRadius: 8, wordBreak: 'break-all', fontFamily: 'monospace' }}>
           {newKey}
         </Paragraph>
       </Modal>

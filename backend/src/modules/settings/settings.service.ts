@@ -1,7 +1,8 @@
 /**
- * Opis: Globalne ustawienia portalu (branding + kontakt + SMTP). Klucz-wartość z domyślnymi wartościami.
- * Uwaga bezpieczeństwa: hasło SMTP (smtpPass) NIGDY nie jest zwracane przez API ani przez
- * publiczny endpoint brandingu — tylko flaga smtpPassSet informuje, czy jest ustawione.
+ * Opis: Globalne ustawienia portalu (branding + kontakt + poczta). Klucz-wartość z domyślnymi wartościami.
+ * Uwaga bezpieczeństwa: sekrety (smtpPass, wzorApiToken, sesSecretAccessKey) NIGDY nie są zwracane
+ * przez API ani przez publiczny endpoint brandingu — wracają wyłącznie flagi `*Set` mówiące,
+ * czy wartość jest ustawiona. Zapis sekretu pustym stringiem oznacza „bez zmian”, nie „wyczyść”.
  */
 import fs from 'fs';
 import path from 'path';
@@ -17,6 +18,9 @@ const SMTP_TEXT_KEYS = ['smtpHost', 'smtpPort', 'smtpSecure', 'smtpUser', 'smtpF
 // Integracja e-mail przez Wzór API (Amazon SES) — rozwiązanie tymczasowe.
 // wzorApiToken jest wrażliwy (nigdy nie wraca) — jak smtpPass.
 const WZORAPI_TEXT_KEYS = ['emailProvider', 'wzorApiUrl'];
+// Bezpośrednia integracja z Amazon SES (API SESv2, klucze IAM).
+// sesSecretAccessKey jest wrażliwy (nigdy nie wraca) — jak smtpPass.
+const SES_TEXT_KEYS = ['sesRegion', 'sesAccessKeyId', 'sesFrom', 'sesFromName', 'sesConfigurationSet'];
 // Klucze edytowalne tekstowo w brandingu (logo/favicon przez upload).
 // `regulamin` edytuje admin, ale odczyt idzie osobnym, lekkim endpointem
 // (nie w brandingu, bo treść bywa długa).
@@ -33,6 +37,8 @@ const DEFAULTS: Record<string, string> = {
   logoUrl: '', faviconUrl: '', regulamin: '', politykaPrywatnosci: '',
   smtpHost: '', smtpPort: '587', smtpSecure: 'false', smtpUser: '', smtpPass: '', smtpFrom: '',
   emailProvider: 'smtp', wzorApiUrl: '', wzorApiToken: '',
+  sesRegion: 'eu-central-1', sesAccessKeyId: '', sesSecretAccessKey: '',
+  sesFrom: '', sesFromName: '', sesConfigurationSet: '',
   // Progi wysyłki zapowiedzi przedaukcyjnych, w dniach przed planowaną datą.
   // Domyślnie dwa miesiące i miesiąc przed terminem.
   preAuctionReportDays: '60,30',
@@ -83,18 +89,22 @@ export const SettingsService = {
     return row ? row.value : DEFAULTS.preAuctionReportDays;
   },
 
-  /** Widok admina — branding + SMTP, ale BEZ hasła (zamiast niego flaga smtpPassSet). */
+  /** Widok admina — branding + poczta, ale BEZ sekretów (zamiast nich flagi `*Set`). */
   async getAdmin() {
     const map = await readAll();
     return {
-      ...pick(map, [...PUBLIC_KEYS, ...SMTP_TEXT_KEYS, ...WZORAPI_TEXT_KEYS, ...AUCTION_KEYS]),
+      ...pick(map, [...PUBLIC_KEYS, ...SMTP_TEXT_KEYS, ...WZORAPI_TEXT_KEYS, ...SES_TEXT_KEYS, ...AUCTION_KEYS]),
       smtpPassSet: !!map.smtpPass || !!process.env.SMTP_PASS,
       smtpFromEnv: !map.smtpHost && !!process.env.SMTP_HOST, // czy konfiguracja pochodzi z env
       wzorApiTokenSet: !!map.wzorApiToken,
+      sesSecretSet: !!map.sesSecretAccessKey || !!(process.env.SES_SECRET_ACCESS_KEY || process.env.AWS_SECRET_ACCESS_KEY),
+      // Klucze z env pozwalają skonfigurować SES bez trzymania sekretu w bazie
+      // (na produkcji przez zmienne kontenera) — panel ma to pokazać.
+      sesFromEnv: !map.sesAccessKeyId && !!(process.env.SES_ACCESS_KEY_ID || process.env.AWS_ACCESS_KEY_ID),
     };
   },
 
-  /** Konfiguracja dostawcy e-mail (SMTP lub Wzór API/SES) — do użytku mailera. */
+  /** Konfiguracja dostawcy e-mail (SMTP, Wzór API lub Amazon SES) — do użytku mailera. */
   async getEmailProviderConfig() {
     const map = await readAll();
     return {
@@ -102,6 +112,57 @@ export const SettingsService = {
       wzorApiUrl: map.wzorApiUrl || '',
       wzorApiToken: map.wzorApiToken || '',
     };
+  },
+
+  /**
+   * Pełna konfiguracja Amazon SES (z sekretem) — TYLKO do użytku wewnętrznego
+   * (mailer, test połączenia). Baza ma pierwszeństwo, env jest fallbackiem.
+   */
+  async getSesConfig() {
+    const map = await readAll();
+    // Klucz i sekret muszą pochodzić z jednego źródła. Mieszanie ID z bazy
+    // z sekretem z env daje parę, która nigdy nie zadziała, a błąd z AWS
+    // („signature does not match”) niczego nie tłumaczy.
+    const zBazy = !!map.sesAccessKeyId;
+    return {
+      region: map.sesRegion || process.env.SES_REGION || process.env.AWS_REGION || 'eu-central-1',
+      accessKeyId: zBazy ? map.sesAccessKeyId : (process.env.SES_ACCESS_KEY_ID || process.env.AWS_ACCESS_KEY_ID || ''),
+      secretAccessKey: zBazy
+        ? map.sesSecretAccessKey
+        : (process.env.SES_SECRET_ACCESS_KEY || process.env.AWS_SECRET_ACCESS_KEY || ''),
+      from: map.sesFrom || process.env.SES_FROM || '',
+      fromName: map.sesFromName || process.env.SES_FROM_NAME || '',
+      configurationSet: map.sesConfigurationSet || process.env.SES_CONFIGURATION_SET || '',
+    };
+  },
+
+  /** Zapis konfiguracji SES. Sekret aktualizowany tylko gdy podany (puste = bez zmian). */
+  async updateSes(values: Record<string, string | undefined>) {
+    const ops = [];
+    for (const key of SES_TEXT_KEYS) {
+      if (values[key] !== undefined) {
+        const value = values[key] ?? '';
+        ops.push(prisma.appSetting.upsert({ where: { key }, update: { value }, create: { key, value } }));
+      }
+    }
+    if (values.sesSecretAccessKey) {
+      ops.push(prisma.appSetting.upsert({
+        where: { key: 'sesSecretAccessKey' },
+        update: { value: values.sesSecretAccessKey },
+        create: { key: 'sesSecretAccessKey', value: values.sesSecretAccessKey },
+      }));
+    }
+    if (ops.length) await prisma.$transaction(ops);
+    return this.getAdmin();
+  },
+
+  /** Kasuje sekret SES z bazy (np. by wrócić do kluczy ze zmiennych środowiskowych). */
+  async clearSesSecret() {
+    await prisma.$transaction([
+      prisma.appSetting.upsert({ where: { key: 'sesSecretAccessKey' }, update: { value: '' }, create: { key: 'sesSecretAccessKey', value: '' } }),
+      prisma.appSetting.upsert({ where: { key: 'sesAccessKeyId' }, update: { value: '' }, create: { key: 'sesAccessKeyId', value: '' } }),
+    ]);
+    return this.getAdmin();
   },
 
   /** Zapis integracji e-mail przez Wzór API. Token aktualizowany tylko gdy podany. */

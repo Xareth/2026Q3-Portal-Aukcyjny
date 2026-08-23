@@ -1,17 +1,19 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Layout, Menu, Typography, Tag, Button, Dropdown, Avatar, Grid, Modal, Descriptions } from 'antd';
+import { Layout, Menu, Typography, Tag, Button, Dropdown, Avatar, Grid, Modal, Descriptions, Tooltip } from 'antd';
 import {
   CarOutlined, AppstoreOutlined, TeamOutlined, MenuOutlined, SettingOutlined,
   DollarOutlined, LogoutOutlined, UserOutlined, TrophyOutlined, QuestionCircleOutlined, CalendarOutlined,
   PhoneOutlined, MailOutlined, ReadOutlined, FileTextOutlined, SafetyCertificateOutlined,
+  SunOutlined, MoonOutlined,
 } from '@ant-design/icons';
 import { usePathname, useRouter } from 'next/navigation';
 import { useSWRConfig } from 'swr';
 import { useAuthStore } from '@/stores/authStore';
 import { useBranding, hasContact } from '@/lib/useBranding';
 import NotificationBell from '@/components/NotificationBell';
+import { useThemeMode } from '@/components/ThemeModeProvider';
 import type { Role } from '@/types';
 
 const { Sider, Header, Content } = Layout;
@@ -74,6 +76,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const screens = Grid.useBreakpoint();
   const isMobile = !screens.lg;
   const branding = useBranding();
+  const { mode, toggle } = useThemeMode();
 
   if (!user) return null;
   const items = menuForRole(user.role);
@@ -112,8 +115,8 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         onBreakpoint={(broken) => setCollapsed(broken)}
         style={
           isMobile
-            ? { position: 'fixed', height: '100vh', left: 0, top: 0, zIndex: 100, borderRight: '1px solid rgba(255,255,255,0.06)' }
-            : { borderRight: '1px solid rgba(255,255,255,0.06)' }
+            ? { position: 'fixed', height: '100vh', left: 0, top: 0, zIndex: 100, borderRight: '1px solid var(--hairline)' }
+            : { borderRight: '1px solid var(--hairline)' }
         }
       >
         <div style={{ padding: '20px 16px', display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -146,7 +149,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         <Header
           style={{
             display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12,
-            padding: '0 16px', borderBottom: '1px solid rgba(255,255,255,0.06)',
+            padding: '0 16px', borderBottom: '1px solid var(--hairline)',
           }}
         >
           <Button
@@ -162,6 +165,15 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                 {!isMobile && 'Pomoc'}
               </Button>
             )}
+            <Tooltip title={mode === 'dark' ? 'Przełącz na motyw jasny' : 'Przełącz na motyw ciemny'}>
+              <Button
+                type="text"
+                icon={mode === 'dark' ? <SunOutlined /> : <MoonOutlined />}
+                onClick={toggle}
+                aria-label={mode === 'dark' ? 'Przełącz na motyw jasny' : 'Przełącz na motyw ciemny'}
+                aria-pressed={mode === 'light'}
+              />
+            </Tooltip>
             <NotificationBell />
             <Tag color={ROLE_LABEL[user.role].color}>{ROLE_LABEL[user.role].label}</Tag>
             <Dropdown

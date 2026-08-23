@@ -1,8 +1,47 @@
 @import "tailwindcss";
 
-:root {
+/* ── Motyw ──────────────────────────────────────────────────────────────────
+   Wartości domyślne to motyw ciemny; `[data-theme='light']` je nadpisuje.
+   Atrybut ustawia skrypt z layoutu jeszcze przed pierwszym malowaniem
+   (ThemeModeProvider → THEME_INIT_SCRIPT), a potem przełącznik w nagłówku.
+   Te same pojęcia mają odpowiedniki w tokenach Ant Design — patrz styles/theme.ts. */
+:root,
+:root[data-theme='dark'] {
+  color-scheme: dark;
   --background: #000000;
   --foreground: #f5f5f7;
+  /* Tło karty/panelu */
+  --surface: #1c1c1e;
+  /* Zagłębienie: podglądy logo, kafle bez zdjęcia, bloki kodu */
+  --surface-sunken: #0a0a0a;
+  /* Cienka linia rozdzielająca (obramowania kart, nagłówek, sider) */
+  --hairline: rgba(255, 255, 255, 0.06);
+  --hairline-strong: rgba(255, 255, 255, 0.25);
+  /* Delikatne wypełnienie pod treścią pomocniczą */
+  --fill-subtle: rgba(255, 255, 255, 0.06);
+  --fill-faint: rgba(255, 255, 255, 0.03);
+  /* Ikona zastępcza tam, gdzie brakuje zdjęcia */
+  --icon-placeholder: #48484a;
+  --card-shadow-hover: 0 8px 30px rgba(0, 0, 0, 0.6);
+  --auth-gradient: radial-gradient(circle at 20% 20%, #10233f 0%, #000000 55%);
+  --preview-mask: rgba(0, 0, 0, 0.92);
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+  --background: #f5f5f7;
+  --foreground: #1d1d1f;
+  --surface: #ffffff;
+  --surface-sunken: #f0f0f3;
+  --hairline: rgba(0, 0, 0, 0.09);
+  --hairline-strong: rgba(0, 0, 0, 0.22);
+  --fill-subtle: rgba(0, 0, 0, 0.05);
+  --fill-faint: rgba(0, 0, 0, 0.025);
+  --icon-placeholder: #b4b4bb;
+  --card-shadow-hover: 0 8px 24px rgba(0, 0, 0, 0.12);
+  --auth-gradient: radial-gradient(circle at 20% 20%, #dbe8fb 0%, #f5f5f7 55%);
+  /* Jaśniejsza maska podglądu — pełna czerń w jasnym motywie razi przy zamykaniu. */
+  --preview-mask: rgba(20, 20, 22, 0.88);
 }
 
 html,
@@ -18,17 +57,21 @@ body {
 }
 
 .glass-panel {
-  background: rgba(28, 28, 30, 0.7);
+  background: color-mix(in srgb, var(--surface) 72%, transparent);
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  border: 1px solid var(--hairline-strong);
   box-shadow: 0 4px 30px rgba(0, 0, 0, 0.5);
 }
 
+:root[data-theme='light'] .glass-panel {
+  box-shadow: 0 4px 30px rgba(0, 0, 0, 0.12);
+}
+
 .apple-card {
-  background: #1c1c1e;
+  background: var(--surface);
   border-radius: 16px;
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--hairline);
 }
 
 .auth-bg {
@@ -36,7 +79,22 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: radial-gradient(circle at 20% 20%, #10233f 0%, #000000 55%);
+  background: var(--auth-gradient);
+}
+
+/* Zagłębione tło — kafle bez zdjęcia, podglądy logo, bloki z kluczem API. */
+.surface-sunken {
+  background: var(--surface-sunken);
+}
+
+/* Ikona zastępcza w miejscu brakującego zdjęcia. */
+.icon-placeholder {
+  color: var(--icon-placeholder);
+}
+
+/* Cienka linia w kolorze motywu — dla elementów stylowanych inline. */
+.hairline-border {
+  border: 1px solid var(--hairline);
 }
 
 /* Karta pojazdu — hover */
@@ -45,7 +103,7 @@ body {
 }
 .vehicle-card:hover {
   transform: translateY(-2px);
-  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.6);
+  box-shadow: var(--card-shadow-hover);
 }
 
 /* Timer odliczający — wyróżnienie ostatnich minut aukcji */
@@ -147,7 +205,7 @@ body {
    przez co zdjęcia sprawiały wrażenie nachodzących na siebie. Przyciemniamy tło.
    Antd ogranicza też zdjęcie do max-height: 70% — podnosimy limit, by było większe. */
 .ant-image-preview-mask {
-  background-color: rgba(0, 0, 0, 0.92) !important;
+  background-color: var(--preview-mask) !important;
 }
 .ant-image-preview-img {
   max-width: 94vw !important;

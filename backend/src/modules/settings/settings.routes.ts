@@ -6,7 +6,10 @@ import { z } from 'zod';
 import { SettingsService } from './settings.service.js';
 import { verifyAuth, requireAdmin } from '../../core/middlewares/auth.js';
 import { BadRequestError } from '../../core/exceptions/ApiError.js';
-import { reloadEmailConfig, isEmailConfigured, sendMail } from '../../core/email/mailer.js';
+import {
+  reloadEmailConfig, isEmailConfigured, sendMail, emailDisabledReason, activeEmailProvider,
+} from '../../core/email/mailer.js';
+import { checkSesStatus, sesConfigComplete } from '../../core/email/ses.js';
 import { optionalPlainText, optionalPhoneSchema } from '../../core/utils/validators.js';
 
 // Wszystkie te wartości są publikowane na trasie bez logowania (/api/settings/public)
@@ -34,9 +37,36 @@ const smtpSchema = z.object({
 });
 
 const wzorApiSchema = z.object({
-  emailProvider: z.enum(['smtp', 'wzorapi']).optional(),
+  emailProvider: z.enum(['smtp', 'wzorapi', 'ses']).optional(),
   wzorApiUrl: z.string().max(300).optional(),
   wzorApiToken: z.string().max(600).optional(), // puste = bez zmian
+});
+
+// Regiony AWS z obsługą SES. Lista zamknięta, bo region trafia wprost do adresu
+// endpointu AWS — dowolny string byłby wektorem na wypięcie ruchu na obcy host.
+const SES_REGIONS = [
+  'eu-central-1', 'eu-west-1', 'eu-west-2', 'eu-west-3', 'eu-north-1', 'eu-south-1',
+  'us-east-1', 'us-east-2', 'us-west-1', 'us-west-2',
+  'ca-central-1', 'sa-east-1',
+  'ap-south-1', 'ap-southeast-1', 'ap-southeast-2', 'ap-northeast-1', 'ap-northeast-2', 'ap-northeast-3',
+  'me-south-1', 'af-south-1',
+] as const;
+
+const sesSchema = z.object({
+  emailProvider: z.enum(['smtp', 'wzorapi', 'ses']).optional(),
+  sesRegion: z.enum(SES_REGIONS).optional(),
+  sesAccessKeyId: z.string().trim().max(128).optional(),
+  sesSecretAccessKey: z.string().max(256).optional(), // puste = bez zmian
+  sesFrom: z.string().trim().max(160).refine(
+    (v) => v === '' || /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v),
+    'Nieprawidłowy adres nadawcy',
+  ).optional(),
+  // Nazwa trafia do nagłówka From — znaki sterujące pozwoliłyby wstrzyknąć własne nagłówki.
+  sesFromName: z.string().trim().max(120).refine(
+    (v) => !/[\r\n<>"]/.test(v),
+    'Nazwa nadawcy nie może zawierać znaków < > " ani nowej linii',
+  ).optional(),
+  sesConfigurationSet: z.string().trim().max(120).regex(/^[\w.-]*$/, 'Nieprawidłowa nazwa zestawu konfiguracji').optional(),
 });
 
 export const settingsRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
@@ -95,18 +125,60 @@ export const settingsRoutes: FastifyPluginAsync = async (app: FastifyInstance) =
     return result;
   });
 
-  // Test wysyłki e-maila (admin) — wysyła do własnego adresu
+  // Zapis konfiguracji Amazon SES (admin) + przeładowanie mailera
+  app.put('/api/settings/ses', { preHandler: [verifyAuth, requireAdmin] }, async (request) => {
+    const input = sesSchema.parse(request.body);
+    const values: Record<string, string | undefined> = {
+      sesRegion: input.sesRegion,
+      sesAccessKeyId: input.sesAccessKeyId,
+      sesFrom: input.sesFrom,
+      sesFromName: input.sesFromName,
+      sesConfigurationSet: input.sesConfigurationSet,
+      sesSecretAccessKey: input.sesSecretAccessKey || undefined, // puste = bez zmian
+    };
+    await SettingsService.updateSes(values);
+    // Wybór dostawcy siedzi w tym samym kluczu co dla Wzór API — zapis idzie tą samą ścieżką.
+    if (input.emailProvider !== undefined) {
+      await SettingsService.updateWzorApi({ emailProvider: input.emailProvider });
+    }
+    const result = await SettingsService.getAdmin();
+    await reloadEmailConfig();
+    return result;
+  });
+
+  // Usunięcie kluczy IAM z bazy (admin) — powrót do konfiguracji ze zmiennych środowiskowych
+  app.delete('/api/settings/ses/klucze', { preHandler: [verifyAuth, requireAdmin] }, async () => {
+    const result = await SettingsService.clearSesSecret();
+    await reloadEmailConfig();
+    return result;
+  });
+
+  // Diagnostyka konta SES (admin): piaskownica/produkcja, limity, zweryfikowani nadawcy
+  app.get('/api/settings/ses/status', { preHandler: [verifyAuth, requireAdmin] }, async () => {
+    const cfg = await SettingsService.getSesConfig();
+    if (!sesConfigComplete(cfg)) {
+      return { ok: false, error: 'Uzupełnij region, klucze IAM i adres nadawcy, a następnie zapisz.' };
+    }
+    return checkSesStatus(cfg);
+  });
+
+  // Test wysyłki e-maila (admin) — wysyła do własnego adresu, aktualnie wybranym dostawcą
   app.post('/api/settings/email/test', { preHandler: [verifyAuth, requireAdmin] }, async (request) => {
     await reloadEmailConfig();
-    if (!isEmailConfigured()) return { ok: false, error: 'SMTP nie jest skonfigurowany.' };
+    const powod = emailDisabledReason();
+    if (powod) return { ok: false, error: powod };
+    const provider = activeEmailProvider();
+    const nazwaDostawcy = provider === 'ses' ? 'Amazon SES' : provider === 'wzorapi' ? 'Wzór API (SES)' : 'SMTP';
     const to = request.authUser!.email;
     const emailed = await sendMail({
       to,
-      subject: 'Test SMTP — Portal Aukcyjny',
-      html: '<p>To jest wiadomość testowa z portalu aukcyjnego. Konfiguracja SMTP działa ✅</p>',
-      text: 'To jest wiadomość testowa z portalu aukcyjnego. Konfiguracja SMTP działa.',
+      subject: `Test poczty (${nazwaDostawcy}) — Portal Aukcyjny`,
+      html: `<p>To jest wiadomość testowa z portalu aukcyjnego. Wysyłka przez <strong>${nazwaDostawcy}</strong> działa ✅</p>`,
+      text: `To jest wiadomość testowa z portalu aukcyjnego. Wysyłka przez ${nazwaDostawcy} działa.`,
     });
-    return emailed ? { ok: true, to } : { ok: false, error: 'Nie udało się wysłać — sprawdź dane SMTP.' };
+    return emailed
+      ? { ok: true, to, provider }
+      : { ok: false, error: `Nie udało się wysłać przez ${nazwaDostawcy} — sprawdź konfigurację i logi serwera.` };
   });
 
   // Upload logo (admin, multipart)

@@ -83,7 +83,7 @@ function LoginForm() {
           </div>
         </div>
         {hasContact(b) && (
-          <div style={{ textAlign: 'center', marginTop: 16, paddingTop: 16, borderTop: '1px solid rgba(255,255,255,0.08)' }}>
+          <div style={{ textAlign: 'center', marginTop: 16, paddingTop: 16, borderTop: '1px solid var(--hairline)' }}>
             <Text type="secondary" style={{ fontSize: 12 }}>
               Pomoc:{' '}
               {b.contactPhone && <a href={`tel:${b.contactPhone.replace(/\s/g, '')}`}>{b.contactPhone}</a>}

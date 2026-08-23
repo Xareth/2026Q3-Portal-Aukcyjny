@@ -26,8 +26,8 @@ export default function Gallery({ photos }: { photos: Photo[] }) {
 
   if (!photos || photos.length === 0) {
     return (
-      <div style={{ height: HERO_HEIGHT, display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#1c1c1e', borderRadius: 12 }}>
-        <Empty image={<CarOutlined style={{ fontSize: 56, color: '#48484a' }} />} description="Brak zdjęć" />
+      <div style={{ height: HERO_HEIGHT, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--surface)', borderRadius: 12 }}>
+        <Empty image={<CarOutlined style={{ fontSize: 56, color: 'var(--icon-placeholder)' }} />} description="Brak zdjęć" />
       </div>
     );
   }
@@ -53,7 +53,7 @@ export default function Gallery({ photos }: { photos: Photo[] }) {
         }}
         style={{
           position: 'relative', borderRadius: 12, overflow: 'hidden',
-          background: '#0a0a0a', cursor: 'zoom-in',
+          background: 'var(--surface-sunken)', cursor: 'zoom-in',
         }}
       >
         <img

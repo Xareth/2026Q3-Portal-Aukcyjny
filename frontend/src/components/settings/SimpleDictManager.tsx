@@ -79,7 +79,7 @@ export default function SimpleDictManager({ kind }: { kind: Kind }) {
       render: (name: string, r: any) => (
         <Space>
           {cfg.color && (
-            <span style={{ display: 'inline-block', width: 16, height: 16, borderRadius: 4, background: r.colorHex || '#888', border: '1px solid rgba(255,255,255,0.25)' }} />
+            <span style={{ display: 'inline-block', width: 16, height: 16, borderRadius: 4, background: r.colorHex || '#888', border: '1px solid var(--hairline-strong)' }} />
           )}
           <Text editable={{ onChange: (v) => v.trim() && v !== name && patch(r.id, { name: v }), tooltip: 'Edytuj nazwę' }}>{name}</Text>
         </Space>

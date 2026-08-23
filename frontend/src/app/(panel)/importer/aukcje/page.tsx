@@ -115,7 +115,7 @@ export default function ImporterPipelinePage() {
           <div
             style={{
               width: 64, height: 44, borderRadius: 6, display: 'flex', alignItems: 'center',
-              justifyContent: 'center', background: 'rgba(255,255,255,0.06)',
+              justifyContent: 'center', background: 'var(--fill-subtle)',
             }}
           >
             <CarOutlined style={{ fontSize: 20, color: '#98989d' }} />

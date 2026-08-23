@@ -246,7 +246,7 @@ export default function ListingForm({ initialValues, onSubmit, submitting, submi
                   value: c.name,
                   label: (
                     <span>
-                      <span style={{ display: 'inline-block', width: 12, height: 12, borderRadius: 3, marginRight: 8, verticalAlign: 'middle', background: c.colorHex || '#888', border: '1px solid rgba(255,255,255,0.25)' }} />
+                      <span style={{ display: 'inline-block', width: 12, height: 12, borderRadius: 3, marginRight: 8, verticalAlign: 'middle', background: c.colorHex || '#888', border: '1px solid var(--hairline-strong)' }} />
                       {c.name}
                     </span>
                   ),

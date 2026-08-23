@@ -10,8 +10,10 @@ WORKDIR /app
 ARG NEXT_PUBLIC_API_URL
 ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
 
-COPY package.json ./
-RUN npm install
+# package-lock.json + `npm ci` — patrz komentarz w backend/Dockerfile: bez lockfile'a
+# obraz zależał od tego, co akurat leżało w rejestrze w dniu builda.
+COPY package.json package-lock.json ./
+RUN npm ci
 
 COPY . .
 RUN npm run build

@@ -17,9 +17,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
-COPY package.json ./
+# package-lock.json + `npm ci` zamiast samego `npm install`: bez lockfile'a każdy
+# build rozwiązywał zakresy `^` do najnowszych wersji z rejestru, więc obraz zależał
+# od dnia, w którym go zbudowano. Realnie się to zemściło — po kilku dniach od
+# ostatniego wdrożenia nowsze Fastify/@types/node wywaliły `tsc` na kodzie,
+# którego nikt nie tknął. `npm ci` instaluje dokładnie to, co przetestowano lokalnie.
+COPY package.json package-lock.json ./
 COPY prisma ./prisma
-RUN npm install
+RUN npm ci
 
 COPY . .
 # `npm run build` = `prisma generate && tsc`; robimy jawnie prisma generate,

@@ -86,8 +86,8 @@ export default function DealerAnnouncementsPage() {
                     // eslint-disable-next-line @next/next/no-img-element
                     <img src={a.listing.mainPhoto} alt="" style={{ height: 180, objectFit: 'cover' }} />
                   ) : (
-                    <div style={{ height: 180, display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#0a0a0a' }}>
-                      <CarOutlined style={{ fontSize: 48, color: '#48484a' }} />
+                    <div style={{ height: 180, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--surface-sunken)' }}>
+                      <CarOutlined style={{ fontSize: 48, color: 'var(--icon-placeholder)' }} />
                     </div>
                   )
                 }
